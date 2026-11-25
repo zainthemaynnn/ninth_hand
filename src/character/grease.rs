@@ -31,17 +31,17 @@ impl Plugin for GreasePlugin {
     Player,
     UnitDesc {
         name: "Grease",
-        passive: "Damage due to status or field effects is redirected to a random enemy.",
+        passive: "Damage due to status or field effects also hits a random enemy.",
         flavor: "I just can't do anything right... Blegh...",
     },
     UnitColor(Srgba::hex("#00FF1A").unwrap().into()),
     Health(10.0),
     HealthCap(10.0),
     Resist(HashMap::from([
-        (DamageVariant::Bash, 1.5),
-        (DamageVariant::Slash, 0.5),
-        (DamageVariant::Heat, 0.8),
-        (DamageVariant::Cold, 0.8),
+        (DamageVariant::Bash, 0.5),
+        (DamageVariant::Slash, 1.5),
+        (DamageVariant::Cold, 1.5),
+        (DamageVariant::Plague, 0.5),
     ])),
 )]
 pub struct Grease;

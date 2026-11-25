@@ -127,11 +127,11 @@ impl UnitAnimations for SymmetraAnimations {
     Health(10.0),
     HealthCap(10.0),
     Resist(HashMap::from([
-        (DamageVariant::Bash, 1.25),
-        (DamageVariant::Slash, 1.25),
-        (DamageVariant::Heat, 0.75),
-        (DamageVariant::Cold, 0.75),
-        (DamageVariant::Plague, 0.75),
+        (DamageVariant::Bash, 1.2),
+        (DamageVariant::Slash, 1.2),
+        (DamageVariant::Heat, 0.8),
+        (DamageVariant::Cold, 0.8),
+        (DamageVariant::Plague, 0.8),
     ])),
 )]
 pub struct Symmetra;

@@ -39,8 +39,9 @@ impl Plugin for ImpiPlugin {
     HealthCap(10.0),
     Resist(HashMap::from([
         (DamageVariant::Heat, 0.5),
-        (DamageVariant::Radiant, 1.25),
-        (DamageVariant::Abyssal, 1.25),
+        (DamageVariant::Cold, 1.2),
+        (DamageVariant::Radiant, 1.2),
+        (DamageVariant::Abyssal, 1.2),
     ])),
 )]
 pub struct Impi;

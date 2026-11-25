@@ -44,7 +44,7 @@ impl Plugin for FractalPlugin {
         flavor: "WTF????????@^#$&*#$@^%!>>????",
     },
     UnitColor(Srgba::hex("#CBCBCB").unwrap().into()),
-    Health(5.0),
+    Health(10.0),
     HealthCap(10.0),
 )]
 pub struct Fractal;

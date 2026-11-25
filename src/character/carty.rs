@@ -1,6 +1,6 @@
 use std::f32::consts::TAU;
 
-use bevy::{prelude::*, world_serialization::WorldInstanceReady};
+use bevy::{platform::collections::HashMap, prelude::*, world_serialization::WorldInstanceReady};
 use bevy_asset_loader::prelude::*;
 use bevy_hanabi::prelude::*;
 
@@ -11,7 +11,7 @@ use crate::{
         target::Target,
     },
     asset::GameState,
-    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap},
+    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, Resist},
     field::OccupiedByUnit,
     turn::Player,
     unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
@@ -36,11 +36,16 @@ impl Plugin for CartyPlugin {
     UnitDesc {
         name: "Miss Incartilage",
         passive: "When an enemy dies, gain a soul.",
-        flavor: "I've collected so many souls, but I still haven't found the meaning of life.",
+        flavor: "If I hear a bone-related joke, your soul is mine.",
     },
     UnitColor(Srgba::hex("#0900FF").unwrap().into()),
-    Health(5.0),
+    Health(10.0),
     HealthCap(10.0),
+    Resist(HashMap::from([
+        (DamageVariant::Bash, 1.2),
+        (DamageVariant::Radiant, 0.5),
+        (DamageVariant::Abyssal, 1.5),
+    ])),
 )]
 pub struct Carty;
 

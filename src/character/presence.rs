@@ -1,6 +1,6 @@
 use std::f32::consts::TAU;
 
-use bevy::prelude::*;
+use bevy::{platform::collections::HashMap, prelude::*};
 use bevy_asset_loader::prelude::*;
 use bevy_hanabi::prelude::*;
 
@@ -11,7 +11,7 @@ use crate::{
         target::Target,
     },
     asset::{EllipsoidBackfaceDepthModifier, GameState},
-    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap},
+    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, Resist},
     field::OccupiedByUnit,
     turn::Player,
     unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
@@ -36,11 +36,16 @@ impl Plugin for PresencePlugin {
     UnitDesc {
         name: "Presence",
         passive: "If enveloping an enemy, they passively take 3 CLD at the end of the turn.",
-        flavor: "Worst part of this job is going down a mortal's esophagus. It's gross.",
+        flavor: "See you in your nightmares!",
     },
     UnitColor(Srgba::hex("#3ED2FF").unwrap().into()),
     Health(10.0),
     HealthCap(10.0),
+    Resist(HashMap::from([
+        (DamageVariant::Heat, 1.5),
+        (DamageVariant::Cold, 0.7),
+        (DamageVariant::Abyssal, 0.7),
+    ])),
 )]
 pub struct Presence;
 
