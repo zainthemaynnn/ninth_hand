@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use rand::seq::IteratorRandom;
+use rand::seq::{IteratorRandom, SliceRandom};
 
 use crate::{
     actions::{
@@ -24,6 +24,7 @@ impl Plugin for AIPlugin {
             (
                 draw_actions::<Cpu>,
                 shuffle_selected_actions,
+                assign_enemy_turn_priorities,
                 queue_random_action.after(crate::actions::target::update_front_can_target),
             )
                 .chain(),
@@ -34,6 +35,33 @@ impl Plugin for AIPlugin {
 
 #[derive(Component, Default)]
 pub struct RandomAi;
+
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EnemyTurnPriority(pub u32);
+
+pub fn assign_enemy_turn_priorities(
+    mut commands: Commands,
+    unit_query: Query<(Entity, &OwnsAction), With<RandomAi>>,
+    available_query: Query<(), With<AvailableAction>>,
+) {
+    let mut available_units = unit_query
+        .iter()
+        .filter(|(_, owns_actions)| {
+            owns_actions
+                .iter()
+                .any(|e_action| available_query.contains(e_action))
+        })
+        .map(|(e_unit, _)| e_unit)
+        .collect::<Vec<_>>();
+
+    available_units.shuffle(&mut rand::rng());
+
+    for (priority, e_unit) in available_units.into_iter().enumerate() {
+        commands
+            .entity(e_unit)
+            .insert(EnemyTurnPriority(priority as u32));
+    }
+}
 
 pub fn queue_random_action(
     mut commands: Commands,

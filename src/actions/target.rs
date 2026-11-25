@@ -216,10 +216,17 @@ pub fn add_secondary_target_on_click(
 pub fn play_primary_target_action(
     _trigger: On<Add, Target>,
     mut commands: Commands,
-    action_query: Single<(Entity, &Action), (With<SelectedAction>, Without<HasSecondaryTarget>)>,
+    state: Res<State<TurnState>>,
+    action_query: Query<(Entity, &Action), (With<SelectedAction>, Without<HasSecondaryTarget>)>,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
-    let (e_action, action) = action_query.into_inner();
+    if *state.get() != TurnState::Player {
+        return;
+    }
+
+    let Ok((e_action, action)) = action_query.single() else {
+        return;
+    };
 
     info!("playing primary target action {:?}", action.name);
 
@@ -230,10 +237,17 @@ pub fn play_primary_target_action(
 pub fn play_secondary_target_action(
     _trigger: On<Add, SecondaryTarget>,
     mut commands: Commands,
-    action_query: Single<(Entity, &Action), (With<SelectedAction>, With<HasSecondaryTarget>)>,
+    state: Res<State<TurnState>>,
+    action_query: Query<(Entity, &Action), (With<SelectedAction>, With<HasSecondaryTarget>)>,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
-    let (e_action, action) = action_query.into_inner();
+    if *state.get() != TurnState::Player {
+        return;
+    }
+
+    let Ok((e_action, action)) = action_query.single() else {
+        return;
+    };
 
     info!("playing secondary target action {:?}", action.name);
 

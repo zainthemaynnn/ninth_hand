@@ -19,7 +19,11 @@ pub struct MortalAssets {
     #[asset(path = "gltf/enemy/mortal.glb#Scene0")]
     pub mortal: Handle<WorldAsset>,
     #[asset(path = "gltf/enemy/mortal.glb#Animation0")]
+    pub case: Handle<AnimationClip>,
+    #[asset(path = "gltf/enemy/mortal.glb#Animation1")]
     pub idle: Handle<AnimationClip>,
+    #[asset(path = "gltf/enemy/mortal.glb#Animation2")]
+    pub melee: Handle<AnimationClip>,
 }
 
 #[derive(Component, Default)]

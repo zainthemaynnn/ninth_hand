@@ -6,14 +6,14 @@ use bevy_tweening::{Lens, PlaybackState, Tween, TweenAnim, lens::UiPositionLens}
 
 use crate::{
     actions::{
-        action::{AvailableAction, Played, QueuedAction, SelectedAction},
+        action::{AvailableAction, OwnedByUnit, Played, QueuedAction, SelectedAction},
         draw::{DrawCount, DrawEvent, shuffle_selected_actions},
         target::{SecondaryTarget, Target},
     },
     asset::{GameState, UiRightLens},
     damage::Dead,
-    director::Director,
-    enemy::ai::PlannedTarget,
+    enemy::ai::{EnemyTurnPriority, PlannedTarget},
+    field::{CellDirectorEnd, CellDirectorStart, OccupiedByUnit},
     systems::countdown_to_state,
     ui::{UiRumble, wheel},
 };
@@ -37,22 +37,85 @@ pub enum TurnState {
 
 pub struct TurnPlugin;
 
+#[derive(Resource, Default)]
+pub struct CpuActionQueue(pub Vec<Entity>);
+
+fn create_cpu_action_queue(mut commands: Commands) {
+    commands.insert_resource(CpuActionQueue::default());
+}
+
+fn populate_cpu_action_queue(
+    mut queue: ResMut<CpuActionQueue>,
+    action_query: Query<(Entity, &OwnedByUnit), With<QueuedAction>>,
+    priority_query: Query<&EnemyTurnPriority>,
+) {
+    let mut actions = action_query
+        .iter()
+        .map(|(e_action, OwnedByUnit(e_unit))| {
+            let priority = priority_query
+                .get(*e_unit)
+                .map(|priority| priority.0)
+                .unwrap_or(u32::MAX);
+            (priority, e_action)
+        })
+        .collect::<Vec<_>>();
+
+    actions.sort_by_key(|(priority, e_action)| (*priority, *e_action));
+    queue.0 = actions.into_iter().map(|(_, e_action)| e_action).collect();
+}
+
 pub fn play_queued_actions(
     mut commands: Commands,
-    queued_actions: Query<Entity, With<QueuedAction>>,
-    directors: Query<Entity, With<Director>>,
+    time: Res<Time>,
+    mut timer: Local<Timer>,
+    mut initialized: Local<bool>,
+    mut queued_actions: ResMut<CpuActionQueue>,
+    action_owner_query: Query<&OwnedByUnit>,
+    occupied_by_query: Query<&OccupiedByUnit>,
+    directors: Query<(Entity, &CellDirectorStart, &CellDirectorEnd)>,
+    planned_target_query: Query<&PlannedTarget>,
+    mut next_state: ResMut<NextState<TurnState>>,
 ) {
-    for e_action in &queued_actions {
-        commands.trigger(Played { entity: e_action });
+    if !*initialized {
+        *timer = Timer::new(Duration::from_secs(1), TimerMode::Once);
+        *initialized = true;
+    }
+
+    timer.tick(time.delta());
+    if !timer.is_finished() {
+        return;
+    }
+
+    if let Some(&e_action) = queued_actions.0.first() {
+        if let Ok(PlannedTarget(e_target)) = planned_target_query.get(e_action) {
+            commands.entity(*e_target).insert(Target);
+            commands.trigger(Played { entity: e_action });
+            commands.entity(*e_target).remove::<Target>();
+
+            if let (Ok(OwnedByUnit(e_unit)), Ok(occupied_by)) = (
+                action_owner_query.get(e_action),
+                occupied_by_query.get(*e_target),
+            ) {
+                let e_target_unit = occupied_by.get();
+                for (e_director, CellDirectorStart(e_start), CellDirectorEnd(e_end)) in &directors {
+                    if e_start == e_unit && e_end == &e_target_unit {
+                        commands.entity(e_director).despawn();
+                    }
+                }
+            }
+        } else {
+            commands.trigger(Played { entity: e_action });
+        }
+
         commands
             .entity(e_action)
             .remove::<(QueuedAction, SelectedAction, PlannedTarget)>();
+        queued_actions.0.remove(0);
+        timer.reset();
+    } else {
+        *initialized = false;
+        next_state.set(TurnState::CpuDone);
     }
-
-    for e_director in &directors {
-        commands.entity(e_director).despawn();
-    }
-
 }
 
 impl Plugin for TurnPlugin {
@@ -111,16 +174,22 @@ impl Plugin for TurnPlugin {
             .add_systems(
                 OnEnter(TurnState::CpuStart),
                 (
+                    create_cpu_action_queue,
                     sync_wheel_rotation_to_turn_state(Rot2::radians(0.0)),
                     set_ally_rival::<Cpu, Player>,
                     remove_all_available_actions,
                     (draw_actions::<Cpu>, shuffle_selected_actions).chain(),
-                    play_queued_actions,
+                    populate_cpu_action_queue,
                     // advance_enemy_turn,
                     |mut next_state: ResMut<NextState<TurnState>>| {
                         next_state.set(TurnState::Cpu);
                     },
-                ),
+                )
+                    .chain(),
+            )
+            .add_systems(
+                Update,
+                play_queued_actions.run_if(in_state(TurnState::Cpu)),
             )
             .add_systems(
                 OnEnter(TurnState::EnemySelect),
@@ -135,7 +204,7 @@ impl Plugin for TurnPlugin {
             .add_systems(
                 Update,
                 countdown_to_state(TurnState::Neutral, Duration::from_millis(1000))
-                    .run_if(in_state(TurnState::Cpu)),
+                    .run_if(in_state(TurnState::CpuDone)),
             )
             .add_systems(
                 OnEnter(TurnState::Neutral),
