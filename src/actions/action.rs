@@ -13,6 +13,7 @@ pub struct ActionPlugin;
 impl Plugin for ActionPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<draw::DrawEvent>()
+            .add_observer(card::add_default_card_art)
             .add_systems(OnEnter(GameState::InGame), card::set_action_bar)
             .add_systems(
                 Update,
@@ -122,10 +123,11 @@ pub fn deselect_played_action(
     commands
         .entity(trigger.entity)
         .remove::<(SelectedAction, AvailableAction)>();
-    let owns_card = action_query.get(trigger.entity).unwrap();
-    commands
-        .entity(owns_card.entity())
-        .insert(super::card::Discarded);
+    if let Ok(owns_card) = action_query.get(trigger.entity) {
+        commands
+            .entity(owns_card.entity())
+            .insert(super::card::Discarded);
+    }
 }
 pub fn discard_deactivated_actions(
     mut commands: Commands,

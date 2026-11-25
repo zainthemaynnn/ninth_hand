@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     asset::{GameState, MaterialEmissiveLens},
+    director::Director,
     systems::{enforce_one, insert_on_hover, toggle_insert_on_click, uninsert_on_unhover},
     turn::{Cpu, Player, Team},
 };
@@ -32,6 +33,7 @@ impl Plugin for FieldPlugin {
                     run_movement_events,
                     tick_movement_stacks::<Player>,
                     tick_movement_stacks::<Cpu>,
+                    update_cell_directors,
                 )
                     .chain()
                     .run_if(in_state(GameState::InGame)),
@@ -122,6 +124,65 @@ pub struct OccupyingCell(pub Entity);
 #[derive(Component, Debug)]
 #[relationship_target(relationship = OccupyingCell)]
 pub struct OccupiedByUnit(Entity);
+
+/// Links a director to the unit that anchors the start of its curve.
+#[derive(Component, Debug)]
+#[relationship(relationship_target = CellDirectorStartAnchor)]
+pub struct CellDirectorStart(pub Entity);
+
+/// Directors anchored to this unit at their start point.
+#[derive(Component, Debug)]
+#[relationship_target(relationship = CellDirectorStart)]
+pub struct CellDirectorStartAnchor(Vec<Entity>);
+
+/// Links a director to the unit that anchors the end of its curve.
+#[derive(Component, Debug)]
+#[relationship(relationship_target = CellDirectorEndAnchor)]
+pub struct CellDirectorEnd(pub Entity);
+
+/// Directors anchored to this unit at their end point.
+#[derive(Component, Debug)]
+#[relationship_target(relationship = CellDirectorEnd)]
+pub struct CellDirectorEndAnchor(Vec<Entity>);
+
+pub(crate) fn curve_between_cells(start: &GlobalTransform, end: &GlobalTransform) -> CubicCurve<Vec3> {
+    let start = start.translation() + Vec3::Y * 6.0;
+    let end = end.translation() + Vec3::Y * 6.0;
+    let arc_height = (end - start).length() * 0.2 + 0.5;
+
+    CubicBezier::new([[
+        start,
+        start.lerp(end, 1.0 / 3.0) + Vec3::Y * arc_height,
+        start.lerp(end, 2.0 / 3.0) + Vec3::Y * arc_height,
+        end,
+    ]])
+    .to_curve()
+    .unwrap()
+}
+
+pub(crate) fn update_cell_directors(
+    mut directors: Query<(&mut Director, &CellDirectorStart, &CellDirectorEnd)>,
+    unit_cells: Query<&OccupyingCell>,
+    cell_transforms: Query<&GlobalTransform>,
+) {
+    for (mut director, CellDirectorStart(e_start_unit), CellDirectorEnd(e_end_unit)) in
+        &mut directors
+    {
+        let (Ok(OccupyingCell(e_start_cell)), Ok(OccupyingCell(e_end_cell))) =
+            (unit_cells.get(*e_start_unit), unit_cells.get(*e_end_unit))
+        else {
+            continue;
+        };
+        let (Ok(start), Ok(end)) = (
+            cell_transforms.get(*e_start_cell),
+            cell_transforms.get(*e_end_cell),
+        ) else {
+            continue;
+        };
+
+        director.curve = curve_between_cells(start, end);
+    }
+}
 
 impl OccupiedByUnit {
     pub fn get(&self) -> Entity {

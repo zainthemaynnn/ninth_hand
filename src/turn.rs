@@ -6,12 +6,14 @@ use bevy_tweening::{Lens, PlaybackState, Tween, TweenAnim, lens::UiPositionLens}
 
 use crate::{
     actions::{
-        action::AvailableAction,
+        action::{AvailableAction, Played, QueuedAction, SelectedAction},
         draw::{DrawCount, DrawEvent, shuffle_selected_actions},
         target::{SecondaryTarget, Target},
     },
     asset::{GameState, UiRightLens},
     damage::Dead,
+    director::Director,
+    enemy::ai::PlannedTarget,
     systems::countdown_to_state,
     ui::{UiRumble, wheel},
 };
@@ -34,6 +36,24 @@ pub enum TurnState {
 }
 
 pub struct TurnPlugin;
+
+pub fn play_queued_actions(
+    mut commands: Commands,
+    queued_actions: Query<Entity, With<QueuedAction>>,
+    directors: Query<Entity, With<Director>>,
+) {
+    for e_action in &queued_actions {
+        commands.trigger(Played { entity: e_action });
+        commands
+            .entity(e_action)
+            .remove::<(QueuedAction, SelectedAction, PlannedTarget)>();
+    }
+
+    for e_director in &directors {
+        commands.entity(e_director).despawn();
+    }
+
+}
 
 impl Plugin for TurnPlugin {
     fn build(&self, app: &mut App) {
@@ -95,6 +115,7 @@ impl Plugin for TurnPlugin {
                     set_ally_rival::<Cpu, Player>,
                     remove_all_available_actions,
                     (draw_actions::<Cpu>, shuffle_selected_actions).chain(),
+                    play_queued_actions,
                     // advance_enemy_turn,
                     |mut next_state: ResMut<NextState<TurnState>>| {
                         next_state.set(TurnState::Cpu);
@@ -103,7 +124,12 @@ impl Plugin for TurnPlugin {
             )
             .add_systems(
                 OnEnter(TurnState::EnemySelect),
-                (set_ally_rival::<Cpu, Player>,),
+                (
+                    set_ally_rival::<Cpu, Player>,
+                    |mut next_state: ResMut<NextState<TurnState>>| {
+                        next_state.set(TurnState::PlayerStart);
+                    },
+                ),
             )
             // placeholders for now
             .add_systems(

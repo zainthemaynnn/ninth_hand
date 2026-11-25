@@ -26,6 +26,12 @@ impl Plugin for DirectorPlugin {
             Update,
             animate_director_materials.run_if(in_state(GameState::InGame)),
         )
+        .add_systems(
+            Update,
+            update_director_meshes
+                .after(crate::field::update_cell_directors)
+                .run_if(in_state(GameState::InGame)),
+        )
         .add_observer(spawn_director_arrow);
     }
 }
@@ -121,6 +127,21 @@ fn animate_director_materials(
         let mut material = materials.get_mut(h_material).unwrap();
         let offset = time.elapsed_secs() % 1.0;
         material.uv_transform = Affine2::from_translation(Vec2::new(-offset, 0.0));
+    }
+}
+
+fn update_director_meshes(
+    mut meshes: ResMut<Assets<Mesh>>,
+    director_query: Query<(&Director, &Mesh3d), Changed<Director>>,
+) {
+    for (director, mesh_3d) in &director_query {
+        if let Some(mut mesh) = meshes.get_mut(&mesh_3d.0) {
+            *mesh = generate_arcing_ribbon(
+                &director.curve,
+                director.width,
+                director.tiling_distance,
+            );
+        }
     }
 }
 

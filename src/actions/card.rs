@@ -87,6 +87,26 @@ pub fn add_generic_card_art(
     }
 }
 
+/// Selects art by the action name, falling back to the generic attack image.
+pub fn add_default_card_art(
+    trigger: On<Add, Action>,
+    mut commands: Commands,
+    action_query: Query<(&Action, Option<&CardArt>)>,
+    card_assets: Res<CardAssets>,
+) {
+    let Ok((action, None)) = action_query.get(trigger.entity) else {
+        return;
+    };
+
+    let art_key = action.name.to_lowercase().replace(' ', "").leak();
+    let art_key = if card_assets.card_art.contains_key(art_key) {
+        art_key
+    } else {
+        "generic_attack"
+    };
+    commands.entity(trigger.entity).insert(CardArt(art_key));
+}
+
 #[derive(AssetCollection, Resource)]
 pub struct CardAssets {
     #[asset(path = "img/card_art", collection(typed, mapped))]

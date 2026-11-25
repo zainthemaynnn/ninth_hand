@@ -3,12 +3,15 @@ use rand::seq::IteratorRandom;
 
 use crate::{
     actions::{
-        action::{Action, AvailableAction, OwnedByUnit, OwnsAction, Played, QueuedAction},
+        action::{Action, AvailableAction, OwnedByUnit, OwnsAction, QueuedAction},
         draw::shuffle_selected_actions,
         target::CanTarget,
     },
     director::Director,
-    field::{Highlighter, OccupyingCell},
+    field::{
+        CellDirectorEnd, CellDirectorStart, Highlighter, OccupiedByUnit, OccupyingCell,
+        curve_between_cells,
+    },
     turn::{Cpu, TurnState, draw_actions},
 };
 
@@ -25,7 +28,6 @@ impl Plugin for AIPlugin {
             )
                 .chain(),
         )
-        .add_systems(OnEnter(TurnState::CpuStart), play_actions)
         .add_observer(target_random_unit);
     }
 }
@@ -61,24 +63,13 @@ pub fn queue_random_action(
     }
 }
 
-pub fn play_actions(
-    mut commands: Commands,
-    unit_query: Query<&OwnsAction, With<Cpu>>,
-    selected_query: Query<(), With<QueuedAction>>,
-) {
-    for owns_actions in unit_query {
-        let actions = owns_actions
-            .iter()
-            .filter(|e_action| selected_query.contains(*e_action));
+#[derive(Component, Debug)]
+#[relationship(relationship_target = PlannedTargets)]
+pub struct PlannedTarget(pub Entity);
 
-        for e_action in actions {
-            commands.trigger(Played { entity: e_action });
-        }
-    }
-}
-
-#[derive(Component, Debug, Default)]
-pub struct PlannedTarget;
+#[derive(Component, Debug)]
+#[relationship_target(relationship = PlannedTarget)]
+pub struct PlannedTargets(Vec<Entity>);
 
 #[derive(Component)]
 pub struct RandomTargetAi;
@@ -88,6 +79,7 @@ pub fn target_random_unit(
     mut commands: Commands,
     action_query: Query<(&Action, &CanTarget, &OwnedByUnit)>,
     unit_cell_query: Query<&OccupyingCell>,
+    occupied_by_query: Query<&OccupiedByUnit>,
     global_transform_query: Query<&GlobalTransform>,
 ) {
     commands.entity(trigger.entity).log_components();
@@ -115,18 +107,12 @@ pub fn target_random_unit(
         warn!("target cell has no global transform");
         return;
     };
+    let Ok(e_target_unit) = occupied_by_query.get(e_target).map(OccupiedByUnit::get) else {
+        warn!("target cell is not occupied by a unit");
+        return;
+    };
 
-    let start = owner_transform.translation() + Vec3::Y * 6.0;
-    let end = target_transform.translation() + Vec3::Y * 6.0;
-    let arc_height = (end - start).length() * 0.2 + 0.5;
-    let curve = CubicBezier::new([[
-        start,
-        start.lerp(end, 1.0 / 3.0) + Vec3::Y * arc_height,
-        start.lerp(end, 2.0 / 3.0) + Vec3::Y * arc_height,
-        end,
-    ]])
-    .to_curve()
-    .unwrap();
+    let curve = curve_between_cells(owner_transform, target_transform);
 
     commands.spawn((
         Director {
@@ -134,7 +120,11 @@ pub fn target_random_unit(
             width: 0.5,
             tiling_distance: 1.0,
         },
+        CellDirectorStart(*e_unit),
+        CellDirectorEnd(e_target_unit),
         Highlighter::Red,
     ));
-    commands.entity(e_target).insert(PlannedTarget);
+    commands
+        .entity(trigger.entity)
+        .insert(PlannedTarget(e_target));
 }
