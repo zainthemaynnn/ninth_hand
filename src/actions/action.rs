@@ -1,9 +1,13 @@
 use bevy::prelude::*;
 use bevy_asset_loader::prelude::*;
 
-use crate::{asset::GameState, turn::TurnState};
+use crate::{
+    asset::GameState,
+    turn::{Cpu, Player, TurnState, set_ally_rival},
+};
 
 use super::{card, draw, target};
+
 pub struct ActionPlugin;
 
 impl Plugin for ActionPlugin {
@@ -16,6 +20,16 @@ impl Plugin for ActionPlugin {
                     .chain()
                     .before(card::update_action_bar)
                     .run_if(in_state(GameState::InGame)),
+            )
+            .add_systems(
+                OnEnter(TurnState::EnemySelect),
+                (
+                    target::update_front_can_target,
+                    target::update_cell_can_target,
+                    target::update_secondary_can_target,
+                )
+                    .chain()
+                    .after(set_ally_rival::<Cpu, Player>),
             )
             .add_systems(
                 Update,

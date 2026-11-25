@@ -101,6 +101,10 @@ impl Plugin for TurnPlugin {
                     },
                 ),
             )
+            .add_systems(
+                OnEnter(TurnState::EnemySelect),
+                (set_ally_rival::<Cpu, Player>,),
+            )
             // placeholders for now
             .add_systems(
                 Update,

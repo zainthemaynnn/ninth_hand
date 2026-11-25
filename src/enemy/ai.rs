@@ -8,7 +8,7 @@ use crate::{
         target::CanTarget,
     },
     director::Director,
-    field::OccupyingCell,
+    field::{Highlighter, OccupyingCell},
     turn::{Cpu, TurnState, draw_actions},
 };
 
@@ -21,7 +21,7 @@ impl Plugin for AIPlugin {
             (
                 draw_actions::<Cpu>,
                 shuffle_selected_actions,
-                queue_random_action,
+                queue_random_action.after(crate::actions::target::update_front_can_target),
             )
                 .chain(),
         )
@@ -90,14 +90,16 @@ pub fn target_random_unit(
     unit_cell_query: Query<&OccupyingCell>,
     global_transform_query: Query<&GlobalTransform>,
 ) {
+    commands.entity(trigger.entity).log_components();
     let Ok((action, can_target, OwnedByUnit(e_unit))) = action_query.get(trigger.entity) else {
         return;
     };
 
-    debug!("selecting random target for {:?}", action.name);
+    info!("selecting random target for {:?}", action.name);
 
     let mut rng = rand::rng();
     let Some(e_target) = can_target.cells.iter().copied().choose(&mut rng) else {
+        info!("no targettable cells");
         return;
     };
 
@@ -114,8 +116,8 @@ pub fn target_random_unit(
         return;
     };
 
-    let start = owner_transform.translation() + Vec3::Y * 0.1;
-    let end = target_transform.translation() + Vec3::Y * 0.1;
+    let start = owner_transform.translation() + Vec3::Y * 6.0;
+    let end = target_transform.translation() + Vec3::Y * 6.0;
     let arc_height = (end - start).length() * 0.2 + 0.5;
     let curve = CubicBezier::new([[
         start,
@@ -126,10 +128,13 @@ pub fn target_random_unit(
     .to_curve()
     .unwrap();
 
-    commands.spawn(Director {
-        curve,
-        width: 0.2,
-        tiling_distance: 1.0,
-    });
+    commands.spawn((
+        Director {
+            curve,
+            width: 0.5,
+            tiling_distance: 1.0,
+        },
+        Highlighter::Red,
+    ));
     commands.entity(e_target).insert(PlannedTarget);
 }

@@ -9,6 +9,7 @@ use crate::{
     turn::{Cpu, Rival, TurnState},
     unit::Unit,
 };
+
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 #[require(HighlightedCell { ty: Highlighter::Red })]
