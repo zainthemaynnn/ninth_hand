@@ -17,7 +17,12 @@ impl Plugin for ActionPlugin {
             .add_systems(OnEnter(GameState::InGame), card::set_action_bar)
             .add_systems(
                 Update,
-                (card::add_generic_card_art, card::estimate_text_color)
+                (
+                    card::add_generic_card_art,
+                    card::estimate_text_color,
+                    card::update_action_bar_widths,
+                    card::update_action_card_overlap,
+                )
                     .chain()
                     .before(card::update_action_bar)
                     .run_if(in_state(GameState::InGame)),

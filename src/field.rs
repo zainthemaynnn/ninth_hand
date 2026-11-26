@@ -145,7 +145,10 @@ pub struct CellDirectorEnd(pub Entity);
 #[relationship_target(relationship = CellDirectorEnd)]
 pub struct CellDirectorEndAnchor(Vec<Entity>);
 
-pub(crate) fn curve_between_cells(start: &GlobalTransform, end: &GlobalTransform) -> CubicCurve<Vec3> {
+pub(crate) fn curve_between_cells(
+    start: &GlobalTransform,
+    end: &GlobalTransform,
+) -> CubicCurve<Vec3> {
     let start = start.translation() + Vec3::Y * 6.0;
     let end = end.translation() + Vec3::Y * 6.0;
     let arc_height = (end - start).length() * 0.2 + 0.5;

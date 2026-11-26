@@ -136,11 +136,8 @@ fn update_director_meshes(
 ) {
     for (director, mesh_3d) in &director_query {
         if let Some(mut mesh) = meshes.get_mut(&mesh_3d.0) {
-            *mesh = generate_arcing_ribbon(
-                &director.curve,
-                director.width,
-                director.tiling_distance,
-            );
+            *mesh =
+                generate_arcing_ribbon(&director.curve, director.width, director.tiling_distance);
         }
     }
 }

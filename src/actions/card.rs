@@ -7,7 +7,7 @@ use bevy::{
 use bevy_asset_loader::prelude::*;
 use bevy_tweening::{
     AnimCompletedEvent, AnimTarget, PlaybackDirection, PlaybackState, Tween, TweenAnim, Tweenable,
-    lens::{UiPositionLens, UiTransformRotationLens},
+    lens::{UiPositionLens, UiTransformRotationLens, UiTransformTranslationPxLens},
 };
 
 use crate::{
@@ -126,7 +126,7 @@ pub(crate) fn create_action_card(
     let text_color = color.0;
     bsn! {
         Node {
-            position_type: PositionType::Relative,
+            position_type: PositionType::Absolute,
             height: Val::Px(240.0),
             width: Val::Px(180.0),
             bottom: Val::Percent(0.0),
@@ -217,7 +217,7 @@ pub fn set_action_bar(
             height: Val::Px(200.0),
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceEvenly,
+            justify_content: JustifyContent::Start,
             ..Default::default()
         })
         .with_children(move |parent| {
@@ -240,11 +240,15 @@ pub fn set_action_bar(
                     ActionBar,
                     Node {
                         bottom: Val::Percent(0.0),
-                        width: Val::Percent(100.0),
+                        width: Val::Auto,
                         height: Val::Percent(100.0),
                         flex_direction: FlexDirection::Row,
+                        flex_grow: 0.0,
+                        flex_shrink: 1.0,
                         align_items: AlignItems::Center,
-                        justify_content: JustifyContent::SpaceEvenly,
+                        justify_content: JustifyContent::Start,
+                        overflow: Overflow::clip_x(),
+                        padding: UiRect::horizontal(Val::Px(8.0)),
                         ..Default::default()
                     },
                     BackgroundColor(*color),
@@ -258,6 +262,59 @@ pub fn set_action_bar(
                 ));
             }
         });
+}
+
+/// Allocates each unit's share of the action bar row in proportion to its cards.
+pub fn update_action_bar_widths(
+    mut bars: Query<(Entity, &mut Node), With<ActionBar>>,
+    cards: Query<&ChildOf, With<ActionCard>>,
+) {
+    let mut card_counts = HashMap::<Entity, usize>::new();
+    for child_of in &cards {
+        *card_counts.entry(child_of.0).or_default() += 1;
+    }
+
+    for (e_bar, mut node) in &mut bars {
+        node.flex_grow = card_counts.get(&e_bar).copied().unwrap_or_default() as f32;
+    }
+}
+
+/// Applies only the overlap needed to fit a unit's cards within its action bar.
+pub fn update_action_card_overlap(
+    bars: Query<&ComputedNode, With<ActionBar>>,
+    mut cards: Query<(Entity, &ChildOf, &ZIndex, &mut Node), With<ActionCard>>,
+) {
+    let mut cards_by_bar = HashMap::<Entity, Vec<(Entity, i32)>>::new();
+    for (e_card, child_of, z_index, _) in &cards {
+        cards_by_bar
+            .entry(child_of.0)
+            .or_default()
+            .push((e_card, z_index.0));
+    }
+
+    let mut card_offsets = HashMap::<Entity, f32>::new();
+    for (e_bar, bar_cards) in &mut cards_by_bar {
+        bar_cards.sort_by_key(|(_, z_index)| std::cmp::Reverse(*z_index));
+        let Ok(bar) = bars.get(*e_bar) else {
+            continue;
+        };
+        let count = bar_cards.len();
+        let available_width = (bar.size().x * bar.inverse_scale_factor - 16.0).max(0.0);
+        let step = if count < 2 {
+            180.0
+        } else {
+            ((available_width - 180.0) / (count - 1) as f32).clamp(0.0, 180.0)
+        };
+        for (index, (e_card, _)) in bar_cards.iter().enumerate() {
+            card_offsets.insert(*e_card, index as f32 * step);
+        }
+    }
+
+    for (e_card, _, _, mut node) in &mut cards {
+        node.position_type = PositionType::Absolute;
+        node.left = Val::Px(card_offsets.get(&e_card).copied().unwrap_or_default());
+        node.margin = UiRect::default();
+    }
 }
 
 pub fn update_action_bar(
@@ -274,7 +331,13 @@ pub fn update_action_bar(
         Added<AvailableAction>,
     >,
     unit_query: Query<(Option<&UnitFont>, &UnitOwnsActionBar)>,
+    existing_cards: Query<&ChildOf, With<ActionCard>>,
 ) {
+    let mut card_indices = HashMap::<Entity, i32>::new();
+    for child_of in &existing_cards {
+        *card_indices.entry(child_of.0).or_default() += 1;
+    }
+
     for (e_action, action, card_text_color, card_art, owned_by) in actions_query {
         let Ok((font, owns)) = unit_query.get(owned_by.get()) else {
             continue;
@@ -286,9 +349,9 @@ pub fn update_action_bar(
         let mut selection_tween = TweenAnim::new(Tween::new(
             EaseFunction::QuadraticOut,
             Duration::from_millis(2000),
-            UiPositionLens {
-                start: UiRect::bottom(Val::Percent(0.0)).with_top(Val::Percent(0.0)),
-                end: UiRect::bottom(CARD_STICKOUT).with_top(-CARD_STICKOUT),
+            UiTransformTranslationPxLens {
+                start: Vec2::ZERO,
+                end: Vec2::new(0.0, -100.0),
             },
         ))
         .with_destroy_on_completed(false);
@@ -299,6 +362,10 @@ pub fn update_action_bar(
             .get(card_art.0)
             .expect(format!("missing card art {0}", card_art.0).as_str())
             .clone();
+
+        let index = card_indices.entry(owns.0).or_default();
+        let z_index = ZIndex(-*index);
+        *index += 1;
 
         commands
             .spawn_scene(create_action_card(
@@ -315,6 +382,7 @@ pub fn update_action_bar(
                 ImageNode::new(image),
                 Interaction::default(),
                 UiTransform::default(),
+                z_index,
                 selection_tween,
             ));
     }
@@ -323,11 +391,39 @@ pub fn update_action_bar(
 pub fn select_deselect_card(
     mut commands: Commands,
     interaction_query: Query<(Entity, &Interaction), (Changed<Interaction>, With<ActionCard>)>,
+    pressed_cards: Query<(Entity, &ChildOf, &ZIndex, &Interaction), With<ActionCard>>,
     selected_query: Query<Entity, With<SelectedCard>>,
 ) {
+    let mut topmost_by_bar = HashMap::<Entity, (Entity, i32)>::new();
+    for (e_card, child_of, z_index, interaction) in &pressed_cards {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+
+        topmost_by_bar
+            .entry(child_of.0)
+            .and_modify(|(topmost, topmost_z)| {
+                if z_index.0 > *topmost_z {
+                    *topmost = e_card;
+                    *topmost_z = z_index.0;
+                }
+            })
+            .or_insert((e_card, z_index.0));
+    }
+
     for (e_card, interaction) in interaction_query {
         match *interaction {
             Interaction::Pressed => {
+                let Ok(child_of) = pressed_cards
+                    .get(e_card)
+                    .map(|(_, child_of, _, _)| child_of)
+                else {
+                    continue;
+                };
+                if topmost_by_bar.get(&child_of.0).map(|(topmost, _)| *topmost) != Some(e_card) {
+                    continue;
+                }
+
                 if !selected_query.contains(e_card) {
                     commands.entity(e_card).insert(SelectedCard);
 
@@ -350,9 +446,9 @@ pub fn select_card_animation(
     let mut selection_tween = Tween::new(
         EaseFunction::QuadraticOut,
         Duration::from_millis(200),
-        UiPositionLens {
-            start: UiRect::bottom(Val::Percent(0.0)).with_top(Val::Percent(0.0)),
-            end: UiRect::bottom(CARD_STICKOUT).with_top(-CARD_STICKOUT),
+        UiTransformTranslationPxLens {
+            start: Vec2::ZERO,
+            end: Vec2::new(0.0, -100.0),
         },
     );
     let mut tween_anim = anim_query.get_mut(trigger.entity).unwrap();
@@ -371,9 +467,9 @@ pub fn deselect_card_animation(
     let mut selection_tween = Tween::new(
         EaseFunction::QuadraticOut,
         Duration::from_millis(200),
-        UiPositionLens {
-            start: UiRect::bottom(Val::Percent(0.0)).with_top(Val::Percent(0.0)),
-            end: UiRect::bottom(CARD_STICKOUT).with_top(-CARD_STICKOUT),
+        UiTransformTranslationPxLens {
+            start: Vec2::ZERO,
+            end: Vec2::new(0.0, -100.0),
         },
     );
     let mut tween_anim = anim_query.get_mut(trigger.entity).unwrap();

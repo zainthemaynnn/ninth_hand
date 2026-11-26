@@ -187,10 +187,7 @@ impl Plugin for TurnPlugin {
                 )
                     .chain(),
             )
-            .add_systems(
-                Update,
-                play_queued_actions.run_if(in_state(TurnState::Cpu)),
-            )
+            .add_systems(Update, play_queued_actions.run_if(in_state(TurnState::Cpu)))
             .add_systems(
                 OnEnter(TurnState::EnemySelect),
                 (

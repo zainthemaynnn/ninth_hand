@@ -263,7 +263,33 @@ fn entry(
             parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
         });
 
+    commands
+        .spawn((crate::character::impi::Poke, OwnedByUnit(e_impi)))
+        .with_children(|parent| {
+            parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
+        });
+
+    commands
+        .spawn((crate::character::impi::Poke, OwnedByUnit(e_impi)))
+        .with_children(|parent| {
+            parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
+        });
+
     let e_animus = animus_query.into_inner();
+
+    commands
+        .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
+        .with_children(|parent| {
+            parent
+                .spawn(crate::character::animus::Smash::play().with_entity(parent.target_entity()));
+        });
+
+    commands
+        .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
+        .with_children(|parent| {
+            parent
+                .spawn(crate::character::animus::Smash::play().with_entity(parent.target_entity()));
+        });
 
     commands
         .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
