@@ -11,7 +11,7 @@ use crate::{
     asset::{GameState, MaterialEmissiveLens},
     director::Director,
     systems::{enforce_one, insert_on_hover, toggle_insert_on_click, uninsert_on_unhover},
-    turn::{Cpu, Player, Team},
+    turn::{Cpu, Player, Team, TurnHanger},
 };
 
 pub struct FieldPlugin;
@@ -442,17 +442,24 @@ pub fn tick_movement_stacks<T: Team>(
     mut commands: Commands,
     field: Res<Field<T>>,
     time: Res<Time>,
-    // so apparently you're not even allowed to mutate these things -- fine
-    unit_query: Query<(Entity, &OccupyingCell)>,
+    mut turn_hanger: Local<Option<Entity>>,
+    unit_query: Query<(Entity, &OccupyingCell), With<T>>,
     cell_query: Query<&HexCoord>,
     mut movement_stack_query: Query<&mut MovementStack>,
     occupied_by_query: Query<&OccupiedByUnit>,
 ) {
+    let mut has_active_movement = false;
+
     for (e_unit, OccupyingCell(e_cell)) in unit_query {
         let mut movement_stack = movement_stack_query.get_mut(e_unit).unwrap();
 
+        if movement_stack.cooldown.is_paused() {
+            continue;
+        }
+
         // update movement only if timer is finished
         if !movement_stack.cooldown.tick(time.delta()).just_finished() {
+            has_active_movement = true;
             continue;
         }
 
@@ -465,6 +472,11 @@ pub fn tick_movement_stacks<T: Team>(
         };
         let Some(e_adj_cell) = field.adjacent(*coord, direction) else {
             warn!("attempted illegal move to {:?} + {:?}", coord, direction);
+            if movement_stack.steps.is_empty() {
+                movement_stack.cooldown.pause();
+            } else {
+                has_active_movement = true;
+            }
             continue;
         };
         commands.entity(e_unit).insert(OccupyingCell(e_adj_cell));
@@ -488,7 +500,20 @@ pub fn tick_movement_stacks<T: Team>(
 
         if movement_stack.steps.is_empty() {
             movement_stack.cooldown.pause();
+        } else {
+            has_active_movement = true;
         }
+    }
+
+    match (has_active_movement, *turn_hanger) {
+        (true, None) => {
+            *turn_hanger = Some(commands.spawn(TurnHanger).id());
+        }
+        (false, Some(e_hanger)) => {
+            commands.entity(e_hanger).despawn();
+            *turn_hanger = None;
+        }
+        _ => {}
     }
 }
 
