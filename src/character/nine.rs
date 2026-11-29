@@ -4,6 +4,7 @@ use std::{
 };
 
 use bevy::{
+    animation::RepeatAnimation,
     ecs::relationship::Relationship, platform::collections::HashMap, prelude::*,
     world_serialization::WorldInstanceReady,
 };
@@ -15,15 +16,15 @@ use bevy_tweening::{
 
 use crate::{
     actions::{
-        action::{Action, ActionBehavior, ActionType, Played},
+        action::{Action, ActionBehavior, ActionType, Melee, MeleeImpact, OwnedByUnit, Played},
         tags::*,
         target::{SecondaryTarget, Target},
     },
     asset::{AnimatorEntity, AnimatorInitializer, GameState},
     damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, KillingSomething, Resist},
-    field::{HexCoord, MovementEvent, OccupiedByUnit},
+    field::{Field, HexCoord, MovementEvent, OccupiedByUnit, OccupyingCell},
     status::{Mark, Stacks},
-    turn::{Killed, Player, TurnHanger},
+    turn::{Cpu, Killed, Player, TurnHanger},
     unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
 };
 
@@ -34,6 +35,7 @@ impl Plugin for NinePlugin {
         app.init_resource::<NineKillEffect>()
             .init_resource::<NineSmokeEffect>()
             .add_observer(kill_effect)
+            .add_observer(animate_hand_on_melee)
             .add_systems(
                 Update,
                 (hand_follow_owner, reset_hand_to_rest_position).chain(),
@@ -126,6 +128,9 @@ pub struct Hand {
     pub rest_position: Transform,
 }
 
+#[derive(Component)]
+pub struct HandInMotion;
+
 #[derive(Component, Debug)]
 #[relationship(relationship_target = OwnsHand)]
 pub struct HandOwnedBy(pub Entity);
@@ -138,12 +143,21 @@ pub struct OwnsHand(Entity);
 pub struct HandAnimationGraph {
     pub idle: Vec<AnimationNodeIndex>,
     pub fist: AnimationNodeIndex,
+    pub fist_speed: f32,
 }
+
+const HAND_TRAVEL_TIME_MS: u64 = 600;
+const HAND_IMPACT_PAUSE_MS: u64 = 100;
+const HAND_IMPACT_TIME_MS: u64 = 100;
+const HAND_RETURN_TIME_MS: u64 = 1000;
+const HAND_CLOSED_DURATION_MS: u64 =
+    HAND_TRAVEL_TIME_MS + HAND_IMPACT_PAUSE_MS + HAND_IMPACT_TIME_MS;
 
 pub fn spawn_with_hand(
     In(e_nine_result): In<Result<Entity>>,
     mut commands: Commands,
     assets: Res<NineAssets>,
+    clip_assets: Res<Assets<AnimationClip>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
     let Ok(e_nine) = e_nine_result else {
@@ -177,6 +191,11 @@ pub fn spawn_with_hand(
     let idle = graph.add_clip(assets.hand_float.clone(), 1.0, graph.root);
     let fist = graph.add_clip(assets.hand_fist.clone(), 1.0, graph.root);
     let roll = graph.add_clip(assets.hand_roll.clone(), 1.0, graph.root);
+    let fist_duration = clip_assets
+        .get(&assets.hand_fist)
+        .expect("hand fist animation should be loaded")
+        .duration();
+    let fist_speed = fist_duration / Duration::from_millis(HAND_CLOSED_DURATION_MS).as_secs_f32();
     commands.spawn((
         Hand {
             owner_offset: Transform::from_xyz(0.0, 8.0, 4.0),
@@ -188,6 +207,7 @@ pub fn spawn_with_hand(
         HandAnimationGraph {
             idle: vec![idle, roll],
             fist,
+            fist_speed,
         },
         AnimatorInitializer {
             graph: graphs.add(graph),
@@ -209,7 +229,10 @@ pub fn hand_follow_owner(
 }
 
 pub fn reset_hand_to_rest_position(
-    mut hand_query: Query<(&Hand, &mut Transform, &AnimatorEntity, &HandAnimationGraph)>,
+    mut hand_query: Query<
+        (&Hand, &mut Transform, &AnimatorEntity, &HandAnimationGraph),
+        Without<HandInMotion>,
+    >,
     animator_query: Query<&AnimationPlayer>,
 ) {
     for (hand, mut transform, AnimatorEntity(e_animator), graph) in &mut hand_query {
@@ -238,93 +261,157 @@ pub fn reset_hand_to_rest_position(
 )]
 pub struct Crush;
 
+fn animate_hand_on_melee(
+    trigger: On<Melee>,
+    mut commands: Commands,
+    player_field: Res<Field<Player>>,
+    cpu_field: Res<Field<Cpu>>,
+    target_query: Query<&OccupiedByUnit, With<Target>>,
+    target_unit_transforms: Query<&GlobalTransform>,
+    hand_owner_query: Query<&OwnsHand>,
+    mut hand_query: Query<(
+        Entity,
+        &Hand,
+        &mut Transform,
+        &HandAnimationGraph,
+        &AnimatorEntity,
+    )>,
+    mut animator_query: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+) {
+    let Ok(owns_hand) = hand_owner_query.get(trigger.entity) else {
+        return;
+    };
+    let Ok(occupied_by) = target_query.single() else {
+        return;
+    };
+    let e_enemy = occupied_by.get();
+    let e_action = trigger.action;
+    let Ok(target_tf) = target_unit_transforms.get(e_enemy) else {
+        return;
+    };
+
+    let target_position = target_tf.translation();
+    let target_front = target_tf.forward().as_vec3();
+    let field_midpoint = player_field
+        .origin_transform
+        .translation
+        .lerp(cpu_field.origin_transform.translation, 0.5);
+    let field_axis = (cpu_field.origin_transform.translation
+        - player_field.origin_transform.translation)
+        .normalize();
+    let front_dot = target_front.dot(field_axis);
+    if front_dot.abs() <= f32::EPSILON {
+        warn!("Melee target's forward direction is parallel to the field midpoint plane");
+        return;
+    }
+    let front_distance = (field_midpoint - target_position).dot(field_axis) / front_dot;
+    let impact_position = target_position + target_front * front_distance;
+
+    let Ok((e_hand, hand, hand_tf, graph, AnimatorEntity(e_animator))) =
+        hand_query.get_mut(owns_hand.0)
+    else {
+        return;
+    };
+    let Ok((mut animator, mut transitions)) = animator_query.get_mut(*e_animator) else {
+        return;
+    };
+
+    let tween = Tween::new(
+        EaseFunction::QuadraticOut,
+        Duration::from_millis(HAND_TRAVEL_TIME_MS),
+        TransformPositionLens {
+            start: hand_tf.translation,
+            end: impact_position + Vec3::Y * 8.0,
+        },
+    )
+    .then(Delay::new(Duration::from_millis(HAND_IMPACT_PAUSE_MS)))
+    .then(Tween::new(
+        EaseFunction::CubicOut,
+        Duration::from_millis(HAND_IMPACT_TIME_MS),
+        TransformPositionLens {
+            start: impact_position + Vec3::Y * 8.0,
+            end: impact_position,
+        },
+    ));
+
+    transitions
+        .play(animator.as_mut(), graph.fist, Duration::from_millis(50))
+        .set_speed(graph.fist_speed);
+
+    let idle_animation = graph.idle.last().copied();
+    let e_animator = *e_animator;
+    let hand = hand.clone();
+    commands.entity(e_hand).insert(HandInMotion);
+    commands
+        .spawn((
+            TweenAnim::new(tween),
+            AnimTarget::component::<Transform>(e_hand),
+            TurnHanger,
+        ))
+        .observe(
+            move |_trigger: On<AnimCompletedEvent>,
+                  mut commands: Commands,
+                  mut animator_query: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>| {
+                if let Some(idle_animation) = idle_animation
+                    && let Ok((mut animator, mut transitions)) =
+                        animator_query.get_mut(e_animator)
+                {
+                    transitions
+                        .play(&mut animator, idle_animation, Duration::from_millis(50))
+                        .set_repeat(RepeatAnimation::Forever);
+                }
+
+                commands.trigger(MeleeImpact {
+                    entity: e_action,
+                    target: e_enemy,
+                });
+
+                let tween = Tween::new(
+                    EaseFunction::QuadraticOut,
+                    Duration::from_millis(HAND_RETURN_TIME_MS),
+                    TransformPositionLens {
+                        start: impact_position,
+                        end: hand.rest_position.translation,
+                    },
+                );
+
+                commands
+                    .spawn((
+                        TweenAnim::new(tween),
+                        AnimTarget::component::<Transform>(e_hand),
+                        TurnHanger,
+                    ))
+                    .observe(move |_trigger: On<AnimCompletedEvent>, mut commands: Commands| {
+                        commands.entity(e_hand).remove::<HandInMotion>();
+                    })
+                    .observe(crate::systems::despawn_tween_entity);
+            },
+        )
+        .observe(crate::systems::despawn_tween_entity);
+}
+
 impl ActionBehavior for Crush {
     fn play() -> Observer {
         Observer::new(
-            |_trigger: On<Played>,
-             mut commands: Commands,
-             _assets: Res<NineAssets>,
-             _animation_graphs: ResMut<Assets<AnimationGraph>>,
-             target_query: Query<(Entity, &GlobalTransform, &OccupiedByUnit), With<Target>>,
-             unit_query: Query<(Entity, &OwnsHand), With<Nine>>,
-             mut hand_query: Query<(
-                 Entity,
-                 &Hand,
-                 &mut Transform,
-                 &HandAnimationGraph,
-                 &AnimatorEntity,
-             )>,
-             mut animator_query: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>| {
-        let (_e_cell, target_tf, occupied_by) = target_query.single().unwrap();
+            |trigger: On<MeleeImpact>,
+             crush_query: Query<(), With<Crush>>,
+             action_query: Query<&OwnedByUnit>,
+             mut damage_events: MessageWriter<DamageEvent>| {
+                if crush_query.get(trigger.entity).is_err() {
+                    return;
+                }
+                let Ok(OwnedByUnit(e_unit)) = action_query.get(trigger.entity) else {
+                    return;
+                };
 
-        let e_enemy = occupied_by.get();
-        let (e_unit, owns_hand) = unit_query.single().unwrap();
-        let (e_hand, hand, hand_tf, graph, AnimatorEntity(e_animator)) =
-            hand_query.get_mut(owns_hand.0).unwrap();
-
-        let (mut animator, mut transitions) = animator_query.get_mut(*e_animator).unwrap();
-
-        let tween = Tween::new(
-            EaseFunction::QuadraticOut,
-            Duration::from_secs(2),
-            TransformPositionLens {
-                start: hand_tf.translation,
-                end: target_tf.translation() + Vec3::Y * 8.0,
-            },
-        )
-        .then(Delay::new(Duration::from_millis(500)))
-        .then(Tween::new(
-            EaseFunction::CubicOut,
-            Duration::from_millis(200),
-            TransformPositionLens {
-                start: target_tf.translation() + Vec3::Y * 8.0,
-                end: target_tf.translation(),
-            },
-        ));
-
-        transitions.play(animator.as_mut(), graph.fist, Duration::from_millis(500));
-
-        let target_tf = (*target_tf).clone();
-        let hand = (*hand).clone();
-
-        commands
-            .spawn((
-                TweenAnim::new(tween),
-                AnimTarget::component::<Transform>(e_hand),
-                TurnHanger,
-            ))
-            .observe(
-                move |_trigger: On<AnimCompletedEvent>,
-                      mut damage_events: MessageWriter<DamageEvent>,
-                      mut commands: Commands| {
-                    damage_events.write(DamageEvent {
-                        damage: Damage {
-                            ty: DamageVariant::Bash,
-                            value: 2.0,
-                            source: Some(e_unit),
-                        },
-                        target: e_enemy,
-                    });
-
-                    let tween = Delay::new(Duration::from_millis(500)).then(Tween::new(
-                        EaseFunction::QuadraticOut,
-                        Duration::from_secs(2),
-                        TransformPositionLens {
-                            start: target_tf.translation(),
-                            end: hand.rest_position.translation,
-                        },
-                    ));
-
-                    commands
-                        .spawn((
-                            TweenAnim::new(tween),
-                            AnimTarget::component::<Transform>(e_hand),
-                            TurnHanger,
-                        ))
-                        .observe(crate::systems::despawn_tween_entity);
-                },
-            )
-            .observe(crate::systems::despawn_tween_entity);
+                damage_events.write(DamageEvent {
+                    damage: Damage {
+                        ty: DamageVariant::Bash,
+                        value: 2.0,
+                        source: Some(*e_unit),
+                    },
+                    target: trigger.target,
+                });
             },
         )
     }
@@ -346,30 +433,33 @@ pub struct Slap;
 impl ActionBehavior for Slap {
     fn play() -> Observer {
         Observer::new(
-            |_trigger: On<Played>,
-             unit_query: Single<Entity, With<Nine>>,
-             target_query: Single<(Entity, &OccupiedByUnit), With<Target>>,
+            |trigger: On<MeleeImpact>,
+             action_query: Query<&OwnedByUnit>,
+             target_cells: Query<&OccupyingCell>,
              secondary_target_query: Single<Entity, With<SecondaryTarget>>,
              coord_query: Query<&HexCoord>,
              mut damage_events: MessageWriter<DamageEvent>,
              mut move_events: MessageWriter<MovementEvent>| {
-                // man, all this querying is convoluted
-                // perhaps there is an easier way to apply movement
-                let e_unit = unit_query.into_inner();
-                let (e_enemy_cell, occupied_by) = target_query.into_inner();
-                let e_enemy = occupied_by.iter().next().unwrap();
+                let Ok(OwnedByUnit(e_unit)) = action_query.get(trigger.entity) else {
+                    return;
+                };
+                let Ok(OccupyingCell(e_enemy_cell)) = target_cells.get(trigger.target) else {
+                    return;
+                };
                 let e_knock_cell = secondary_target_query.into_inner();
 
-                let attack_src = coord_query.get(e_enemy_cell).unwrap();
+                let Ok(attack_src) = coord_query.get(*e_enemy_cell) else {
+                    return;
+                };
                 let attack_dst = coord_query.get(e_knock_cell).unwrap();
 
                 damage_events.write(DamageEvent {
                     damage: Damage {
                         ty: DamageVariant::Bash,
                         value: 2.0,
-                        source: Some(e_unit),
+                        source: Some(*e_unit),
                     },
-                    target: e_enemy,
+                    target: trigger.target,
                 });
 
                 move_events.write(MovementEvent {
@@ -377,7 +467,7 @@ impl ActionBehavior for Slap {
                         attack_dst.q - attack_src.q,
                         attack_dst.r - attack_src.r,
                     ),
-                    target: e_enemy,
+                    target: trigger.target,
                 });
             },
         )

@@ -132,6 +132,13 @@ pub struct Played {
 #[derive(EntityEvent)]
 pub struct Melee {
     pub entity: Entity,
+    pub action: Entity,
+}
+
+#[derive(EntityEvent)]
+pub struct MeleeImpact {
+    pub entity: Entity,
+    pub target: Entity,
 }
 
 #[derive(EntityEvent)]
@@ -149,7 +156,10 @@ pub fn trigger_action_animation(
     };
 
     match action_type {
-        ActionType::Melee => commands.trigger(Melee { entity: *unit }),
+        ActionType::Melee => commands.trigger(Melee {
+            entity: *unit,
+            action: trigger.entity,
+        }),
         ActionType::Cast => commands.trigger(Cast { entity: *unit }),
     }
 }
