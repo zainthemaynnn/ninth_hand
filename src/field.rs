@@ -1,5 +1,8 @@
 use bevy::{mesh::ExtrusionBuilder, prelude::*};
-use bevy_tweening::{AnimTarget, RepeatCount, RepeatStrategy, Tween, TweenAnim};
+use bevy_tweening::{
+    AnimCompletedEvent, AnimTarget, RepeatCount, RepeatStrategy, Tween, TweenAnim,
+    lens::TransformPositionLens,
+};
 use std::{
     collections::HashMap,
     f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, SQRT_3},
@@ -410,6 +413,7 @@ pub struct MovementEvent {
 pub struct MovementStack {
     pub steps: Vec<HexCoord>,
     pub cooldown: Timer,
+    pub is_animating: bool,
 }
 
 impl Default for MovementStack {
@@ -419,8 +423,17 @@ impl Default for MovementStack {
         Self {
             steps: Vec::default(),
             cooldown,
+            is_animating: false,
         }
     }
+}
+
+#[derive(Component, Clone, Copy)]
+struct MovementTweenGroup {
+    unit: Entity,
+    destination: Entity,
+    swapped_unit: Option<(Entity, Entity)>,
+    remaining: usize,
 }
 
 pub fn run_movement_events(
@@ -443,15 +456,23 @@ pub fn tick_movement_stacks<T: Team>(
     field: Res<Field<T>>,
     time: Res<Time>,
     mut turn_hanger: Local<Option<Entity>>,
-    unit_query: Query<(Entity, &OccupyingCell), With<T>>,
+    unit_query: Query<(Entity, &OccupyingCell, &Transform), With<T>>,
+    transform_query: Query<&Transform>,
     cell_query: Query<&HexCoord>,
     mut movement_stack_query: Query<&mut MovementStack>,
     occupied_by_query: Query<&OccupiedByUnit>,
 ) {
     let mut has_active_movement = false;
 
-    for (e_unit, OccupyingCell(e_cell)) in unit_query {
-        let mut movement_stack = movement_stack_query.get_mut(e_unit).unwrap();
+    for (e_unit, OccupyingCell(e_cell), transform) in unit_query {
+        let Ok(mut movement_stack) = movement_stack_query.get_mut(e_unit) else {
+            continue;
+        };
+
+        if movement_stack.is_animating {
+            has_active_movement = true;
+            continue;
+        }
 
         if movement_stack.cooldown.is_paused() {
             continue;
@@ -479,8 +500,6 @@ pub fn tick_movement_stacks<T: Team>(
             }
             continue;
         };
-        commands.entity(e_unit).insert(OccupyingCell(e_adj_cell));
-
         // swap adjacent unit
         // TODO: I considered not swapping the unit if it's also going to move
         // (i.e. everything in a row is moving in the same direction at once)
@@ -489,14 +508,103 @@ pub fn tick_movement_stacks<T: Team>(
         // stationary one -- where does it go? for now I should design it
         // so that a unit never moves into another moving unit.
 
-        if let Ok(adj_occupied_by) = occupied_by_query.get(e_adj_cell) {
-            let e_adj_unit = adj_occupied_by.iter().next().unwrap();
-            // let adj_movement_stack = movement_stack_query.get(e_adj_unit).unwrap();
-            // if adj_movement_stack.steps.is_empty() {
-            //     commands.entity(e_adj_unit).insert(OccupyingCell(*e_cell));
-            // }
-            commands.entity(e_adj_unit).insert(OccupyingCell(*e_cell));
+        let swapped_unit = occupied_by_query
+            .get(e_adj_cell)
+            .ok()
+            .map(|occupied_by| (occupied_by.get(), *e_cell));
+
+        let Ok(adjacent_coord) = cell_query.get(e_adj_cell) else {
+            movement_stack.cooldown.pause();
+            continue;
+        };
+        let start_position = transform.translation;
+        let destination_position = field.to_world_space(*adjacent_coord).translation;
+        let mut tween_targets = vec![(e_unit, start_position, destination_position)];
+        if let Some((e_swapped_unit, e_swapped_destination)) = swapped_unit {
+            let Ok(swapped_transform) = transform_query.get(e_swapped_unit) else {
+                movement_stack.cooldown.pause();
+                continue;
+            };
+            let Ok(swapped_coord) = cell_query.get(e_swapped_destination) else {
+                movement_stack.cooldown.pause();
+                continue;
+            };
+            tween_targets.push((
+                e_swapped_unit,
+                swapped_transform.translation,
+                field.to_world_space(*swapped_coord).translation,
+            ));
         }
+
+        movement_stack.is_animating = true;
+        movement_stack.cooldown.pause();
+        has_active_movement = true;
+
+        let e_group = commands
+            .spawn((
+                MovementTweenGroup {
+                    unit: e_unit,
+                    destination: e_adj_cell,
+                    swapped_unit,
+                    remaining: tween_targets.len(),
+                },
+                TurnHanger,
+            ))
+            .id();
+
+        commands.entity(e_group).with_children(|parent| {
+            for (e_moving_unit, start, end) in tween_targets {
+                let group = e_group;
+                parent
+                    .spawn((
+                        TweenAnim::new(Tween::new(
+                            EaseFunction::QuadraticOut,
+                            Duration::from_millis(300),
+                            TransformPositionLens { start, end },
+                        )),
+                        AnimTarget::component::<Transform>(e_moving_unit),
+                    ))
+                    .observe(
+                        move |_trigger: On<AnimCompletedEvent>,
+                              mut commands: Commands,
+                              mut group_query: Query<&mut MovementTweenGroup>,
+                              mut movement_stack_query: Query<&mut MovementStack>| {
+                            let Ok(mut movement_group) = group_query.get_mut(group) else {
+                                return;
+                            };
+                            movement_group.remaining -= 1;
+                            if movement_group.remaining > 0 {
+                                return;
+                            }
+                            let movement_group = *movement_group;
+
+                            commands
+                                .entity(movement_group.unit)
+                                .insert(OccupyingCell(movement_group.destination));
+                            if let Some((e_swapped_unit, e_swapped_destination)) =
+                                movement_group.swapped_unit
+                            {
+                                commands
+                                    .entity(e_swapped_unit)
+                                    .insert(OccupyingCell(e_swapped_destination));
+                            }
+
+                            if let Ok(mut stack) =
+                                movement_stack_query.get_mut(movement_group.unit)
+                            {
+                                stack.is_animating = false;
+                                if stack.steps.is_empty() {
+                                    stack.cooldown.pause();
+                                } else {
+                                    stack.cooldown.unpause();
+                                }
+                            }
+
+                            commands.entity(group).despawn();
+                        },
+                    );
+            }
+        });
 
         if movement_stack.steps.is_empty() {
             movement_stack.cooldown.pause();
