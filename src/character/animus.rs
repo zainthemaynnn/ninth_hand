@@ -3,7 +3,7 @@ use bevy_asset_loader::prelude::*;
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{FrontTarget, LineOfSight, SingleTarget},
         target::Target,
     },
@@ -93,6 +93,7 @@ impl UnitType for Animus {
 #[derive(Component)]
 #[require(
     Action { name: "Smash", description: "Damage 4 front" },
+    ActionType = ActionType::Melee,
     Damage,
     FrontTarget,
     SingleTarget,
@@ -100,7 +101,7 @@ impl UnitType for Animus {
 )]
 pub struct Smash;
 
-impl ActionType for Smash {
+impl ActionBehavior for Smash {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,

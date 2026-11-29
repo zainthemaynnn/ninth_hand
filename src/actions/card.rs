@@ -6,7 +6,8 @@ use bevy::{
 };
 use bevy_asset_loader::prelude::*;
 use bevy_tweening::{
-    AnimCompletedEvent, AnimTarget, PlaybackDirection, PlaybackState, Tween, TweenAnim, Tweenable,
+    AnimCompletedEvent, AnimTarget, Lens, PlaybackDirection, PlaybackState, Tween, TweenAnim,
+    Tweenable,
     lens::{UiPositionLens, UiTransformRotationLens, UiTransformTranslationPxLens},
 };
 
@@ -16,9 +17,19 @@ use crate::{
     unit::{UnitColor, UnitFont, UnitPriority},
 };
 
-const CARD_STICKOUT: Val = Val::Percent(50.0);
 #[derive(Component)]
 pub struct ActionBar;
+
+struct FlexGrowLens {
+    start: f32,
+    end: f32,
+}
+
+impl Lens<Node> for FlexGrowLens {
+    fn lerp(&mut self, mut target: Mut<Node>, ratio: f32) {
+        target.flex_grow = (self.end - self.start).mul_add(ratio, self.start);
+    }
+}
 
 #[derive(Component)]
 pub struct ActionCard;
@@ -126,9 +137,10 @@ pub(crate) fn create_action_card(
     let text_color = color.0;
     bsn! {
         Node {
-            position_type: PositionType::Absolute,
+            position_type: PositionType::Relative,
             height: Val::Px(240.0),
             width: Val::Px(180.0),
+            flex_shrink: 0.0,
             bottom: Val::Percent(0.0),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -245,11 +257,26 @@ pub fn set_action_bar(
                         flex_direction: FlexDirection::Row,
                         flex_grow: 0.0,
                         flex_shrink: 1.0,
+                        flex_basis: Val::Px(0.0),
+                        min_width: Val::Px(0.0),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Start,
                         overflow: Overflow::clip_x(),
                         padding: UiRect::horizontal(Val::Px(8.0)),
                         ..Default::default()
+                    },
+                    {
+                        let mut tween = TweenAnim::new(Tween::new(
+                            EaseFunction::QuadraticOut,
+                            Duration::from_millis(300),
+                            FlexGrowLens {
+                                start: 0.0,
+                                end: 0.0,
+                            },
+                        ))
+                        .with_destroy_on_completed(false);
+                        tween.playback_state = PlaybackState::Paused;
+                        tween
                     },
                     BackgroundColor(*color),
                     // Nine slice background, disabled for now:
@@ -266,16 +293,31 @@ pub fn set_action_bar(
 
 /// Allocates each unit's share of the action bar row in proportion to its cards.
 pub fn update_action_bar_widths(
-    mut bars: Query<(Entity, &mut Node), With<ActionBar>>,
+    mut bars: Query<(Entity, &Node, &mut TweenAnim), With<ActionBar>>,
     cards: Query<&ChildOf, With<ActionCard>>,
+    mut previous_card_counts: Local<HashMap<Entity, usize>>,
 ) {
     let mut card_counts = HashMap::<Entity, usize>::new();
     for child_of in &cards {
         *card_counts.entry(child_of.0).or_default() += 1;
     }
 
-    for (e_bar, mut node) in &mut bars {
-        node.flex_grow = card_counts.get(&e_bar).copied().unwrap_or_default() as f32;
+    for (e_bar, node, mut tween) in &mut bars {
+        let card_count = card_counts.get(&e_bar).copied().unwrap_or_default();
+        if previous_card_counts.get(&e_bar) == Some(&card_count) {
+            continue;
+        }
+        previous_card_counts.insert(e_bar, card_count);
+
+        let start = node.flex_grow;
+        let end = card_count as f32;
+        let width_tween = Tween::new(
+            EaseFunction::QuadraticOut,
+            Duration::from_millis(300),
+            FlexGrowLens { start, end },
+        );
+        tween.set_tweenable(width_tween).unwrap();
+        tween.playback_state = PlaybackState::Playing;
     }
 }
 
@@ -284,36 +326,40 @@ pub fn update_action_card_overlap(
     bars: Query<&ComputedNode, With<ActionBar>>,
     mut cards: Query<(Entity, &ChildOf, &ZIndex, &mut Node), With<ActionCard>>,
 ) {
-    let mut cards_by_bar = HashMap::<Entity, Vec<(Entity, i32)>>::new();
-    for (e_card, child_of, z_index, _) in &cards {
-        cards_by_bar
+    let mut card_counts = HashMap::<Entity, usize>::new();
+    let mut last_card_z = HashMap::<Entity, i32>::new();
+    for (_, child_of, z_index, _) in &cards {
+        *card_counts.entry(child_of.0).or_default() += 1;
+        last_card_z
             .entry(child_of.0)
-            .or_default()
-            .push((e_card, z_index.0));
+            .and_modify(|last_z| *last_z = (*last_z).min(z_index.0))
+            .or_insert(z_index.0);
     }
 
-    let mut card_offsets = HashMap::<Entity, f32>::new();
-    for (e_bar, bar_cards) in &mut cards_by_bar {
-        bar_cards.sort_by_key(|(_, z_index)| std::cmp::Reverse(*z_index));
-        let Ok(bar) = bars.get(*e_bar) else {
-            continue;
-        };
-        let count = bar_cards.len();
-        let available_width = (bar.size().x * bar.inverse_scale_factor - 16.0).max(0.0);
-        let step = if count < 2 {
-            180.0
+    let mut overlap_by_bar = HashMap::<Entity, f32>::new();
+    for (&e_bar, &count) in &card_counts {
+        let overlap = if count < 2 {
+            0.0
+        } else if let Ok(bar) = bars.get(e_bar) {
+            let available_width = (bar.size().x * bar.inverse_scale_factor - 16.0).max(0.0);
+            ((count as f32 * 180.0 - available_width) / (count - 1) as f32).clamp(0.0, 179.0)
         } else {
-            ((available_width - 180.0) / (count - 1) as f32).clamp(0.0, 180.0)
+            0.0
         };
-        for (index, (e_card, _)) in bar_cards.iter().enumerate() {
-            card_offsets.insert(*e_card, index as f32 * step);
-        }
+        overlap_by_bar.insert(e_bar, overlap);
     }
 
-    for (e_card, _, _, mut node) in &mut cards {
-        node.position_type = PositionType::Absolute;
-        node.left = Val::Px(card_offsets.get(&e_card).copied().unwrap_or_default());
-        node.margin = UiRect::default();
+    for (_, child_of, z_index, mut node) in &mut cards {
+        let overlap = overlap_by_bar.get(&child_of.0).copied().unwrap_or_default();
+        let right_margin = if last_card_z.get(&child_of.0) == Some(&z_index.0) {
+            0.0
+        } else {
+            -overlap
+        };
+        let margin = UiRect::right(Val::Px(right_margin));
+        if node.margin != margin {
+            node.margin = margin;
+        }
     }
 }
 
@@ -505,19 +551,22 @@ pub fn deselect_action_on_card_deselect(
 
 pub fn discard_card_animation(trigger: On<Add, Discarded>, mut commands: Commands) {
     let rot_tween = Tween::new(
-        EaseFunction::QuadraticOut,
-        Duration::from_millis(100),
+        EaseFunction::CubicIn,
+        Duration::from_millis(700),
         UiTransformRotationLens {
             start: Rot2::IDENTITY,
             end: Rot2::degrees(15.0),
         },
     );
     let move_tween = Tween::new(
-        EaseFunction::QuadraticOut,
-        Duration::from_millis(800),
+        EaseFunction::CubicIn,
+        Duration::from_millis(700),
         UiPositionLens {
-            start: UiRect::bottom(CARD_STICKOUT).with_top(-CARD_STICKOUT),
-            end: UiRect::bottom(Val::Percent(-120.0)).with_top(Val::Percent(120.0)),
+            // The card is relatively positioned with no top offset. Starting
+            // at top: 0 preserves that layout position; increasing top moves
+            // it downward until it has cleared the viewport.
+            start: UiRect::top(Val::Percent(0.0)),
+            end: UiRect::top(Val::Percent(600.0)),
         },
     );
 

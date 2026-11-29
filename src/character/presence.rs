@@ -6,7 +6,7 @@ use bevy_hanabi::prelude::*;
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{FrontTarget, LineOfSight, SingleTarget},
         target::Target,
     },
@@ -168,6 +168,7 @@ impl UnitType for Presence {
 #[derive(Component)]
 #[require(
     Action { name: "Slime", description: "Damage 2 front, Slow" },
+    ActionType = ActionType::Melee,
     Damage,
     FrontTarget,
     SingleTarget,
@@ -175,7 +176,7 @@ impl UnitType for Presence {
 )]
 pub struct Smash;
 
-impl ActionType for Smash {
+impl ActionBehavior for Smash {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,

@@ -12,7 +12,7 @@ use bevy_hanabi::prelude::*;
 use bevy_tweening::TweeningPlugin;
 
 use crate::{
-    actions::action::{ActionPlugin, ActionType, OwnedByUnit},
+    actions::action::{ActionBehavior, ActionPlugin, OwnedByUnit},
     asset::{GameState, NineAssetPlugin},
     character::{
         CharacterPlugins, animus::Animus, carty::Carty, fractal::Fractal, grease::Grease,

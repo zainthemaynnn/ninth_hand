@@ -1,12 +1,13 @@
-use bevy::{color::palettes, math::VectorSpace, prelude::*};
+use bevy::{animation::RepeatAnimation, color::palettes, math::VectorSpace, prelude::*};
+use std::time::Duration;
 
 use crate::{
     actions::{
-        action::{Action, OwnedByUnit, QueuedAction},
+        action::{Action, Cast, Melee, OwnedByUnit, QueuedAction},
         card::{self, CardArt, CardAssets, CardTextColor},
         draw::DrawCount,
     },
-    asset::{AnimatorInitializer, GameState},
+    asset::{AnimatorEntity, AnimatorInitializer, GameState},
     damage::{DamageAssets, DamageBuffer, DamageVariant, Health, HealthCap, Resist},
     field::{Field, HexCoord, HoveredCell, MovementStack, OccupiedByUnit, OccupyingCell},
     systems::enforce_one,
@@ -24,6 +25,7 @@ impl Plugin for UnitPlugin {
                     reposition::<Player>,
                     reposition::<Cpu>,
                     refresh_hovered_unit_health,
+                    return_to_idle,
                 ),
             )
             .add_observer(show_unit_details)
@@ -454,7 +456,12 @@ pub fn spawn_at_location<T: UnitType + Default, F: Team>(
                     graph: graphs.add(graph),
                     idle: animations.idle(),
                 },
+                animations,
             ));
+
+            entity
+                .observe(play_melee_animation::<T::Animations>)
+                .observe(play_cast_animation::<T::Animations>);
 
             if let Some(h_font) = assets.font_handle() {
                 entity.insert(UnitFont(h_font));
@@ -475,12 +482,98 @@ pub trait UnitAssetResource: Resource {
 pub trait UnitAnimations: Component {
     type Assets: UnitAssetResource;
     fn new(assets: &Self::Assets, graph: &mut AnimationGraph) -> Self;
-    fn idle(&self) -> Option<Vec<AnimationNodeIndex>>;
+    fn idle(&self) -> Option<Vec<AnimationNodeIndex>> {
+        None
+    }
+    fn melee(&self) -> Option<AnimationNodeIndex> {
+        None
+    }
+    fn cast(&self) -> Option<AnimationNodeIndex> {
+        None
+    }
 }
 
 pub trait UnitType: Component {
     type ModelResource: UnitAssetResource;
     type Animations: UnitAnimations<Assets = Self::ModelResource>;
+}
+
+fn play_melee_animation<T: UnitAnimations>(
+    trigger: On<Melee>,
+    animations: Query<&T>,
+    unit_query: Query<&AnimatorEntity>,
+    mut animator_query: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+) {
+    let Ok(animations) = animations.get(trigger.entity) else {
+        return;
+    };
+    let Some(animation) = animations.melee() else {
+        return;
+    };
+    let Ok(AnimatorEntity(e_animator)) = unit_query.get(trigger.entity) else {
+        return;
+    };
+    let Ok((mut animator, mut transitions)) = animator_query.get_mut(*e_animator) else {
+        return;
+    };
+
+    transitions.play(animator.as_mut(), animation, Duration::from_millis(200));
+}
+
+fn play_cast_animation<T: UnitAnimations>(
+    trigger: On<Cast>,
+    animations: Query<&T>,
+    unit_query: Query<&AnimatorEntity>,
+    mut animator_query: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+) {
+    let Ok(animations) = animations.get(trigger.entity) else {
+        return;
+    };
+    let Some(animation) = animations.cast() else {
+        return;
+    };
+    let Ok(AnimatorEntity(e_animator)) = unit_query.get(trigger.entity) else {
+        return;
+    };
+    let Ok((mut animator, mut transitions)) = animator_query.get_mut(*e_animator) else {
+        return;
+    };
+
+    transitions.play(animator.as_mut(), animation, Duration::from_millis(200));
+}
+
+fn return_to_idle(
+    units: Query<(&AnimatorInitializer, &AnimatorEntity)>,
+    mut animators: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+) {
+    for (initializer, AnimatorEntity(e_animator)) in &units {
+        let Some(idle_animations) = initializer.idle.as_ref() else {
+            continue;
+        };
+        let Some(&idle_animation) = idle_animations.last() else {
+            continue;
+        };
+        let Ok((mut animator, mut transitions)) = animators.get_mut(*e_animator) else {
+            continue;
+        };
+        let Some(main_animation) = transitions.get_main_animation() else {
+            continue;
+        };
+
+        if idle_animations.contains(&main_animation) {
+            continue;
+        }
+        let Some(active_animation) = animator.animation(main_animation) else {
+            continue;
+        };
+        if !active_animation.is_finished() {
+            continue;
+        }
+
+        transitions
+            .play(&mut animator, idle_animation, Duration::from_millis(200))
+            .set_repeat(RepeatAnimation::Forever);
+    }
 }
 
 #[derive(Component, Debug, Clone)]

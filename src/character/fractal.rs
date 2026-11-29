@@ -10,7 +10,7 @@ use bevy_hanabi::{
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{LineOfSight, SingleTarget},
         target::Target,
     },
@@ -115,13 +115,14 @@ pub fn spawn_fractal_head(In(result): In<Result<Entity>>, mut commands: Commands
 #[derive(Component)]
 #[require(
     Action { name: "Pew pew", description: "BSH 1 twice" },
+    ActionType = ActionType::Melee,
     Damage,
     SingleTarget,
     LineOfSight,
 )]
 pub struct Smash;
 
-impl ActionType for Smash {
+impl ActionBehavior for Smash {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,

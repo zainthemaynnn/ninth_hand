@@ -15,7 +15,7 @@ use rand::RngExt;
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{self, *},
         target::Target,
     },
@@ -204,13 +204,14 @@ impl SimpleGlyph for GreenGlyph {
 #[derive(Component)]
 #[require(
 	Action { name: "Red Glyph", description: "Place red glyph (HOT 1)" },
+	ActionType = ActionType::Cast,
 	CellTarget,
 	CellEffect,
 	tags::Glyph,
 )]
 pub struct SummonRedGlyph;
 
-impl ActionType for SummonRedGlyph {
+impl ActionBehavior for SummonRedGlyph {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,
@@ -233,13 +234,14 @@ impl ActionType for SummonRedGlyph {
 #[derive(Component)]
 #[require(
 	Action { name: "Blue Glyph", description: "Place blue glyph (CLD 1)" },
+	ActionType = ActionType::Cast,
 	CellTarget,
 	CellEffect,
 	tags::Glyph,
 )]
 pub struct SummonBlueGlyph;
 
-impl ActionType for SummonBlueGlyph {
+impl ActionBehavior for SummonBlueGlyph {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,
@@ -262,13 +264,14 @@ impl ActionType for SummonBlueGlyph {
 #[derive(Component)]
 #[require(
 	Action { name: "Green Glyph", description: "Place green glyph (PLG 1)" },
+	ActionType = ActionType::Cast,
 	CellTarget,
 	CellEffect,
 	tags::Glyph,
 )]
 pub struct SummonGreenGlyph;
 
-impl ActionType for SummonGreenGlyph {
+impl ActionBehavior for SummonGreenGlyph {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,

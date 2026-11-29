@@ -15,7 +15,7 @@ use bevy_tweening::{
 
 use crate::{
     actions::{
-        action::{Action, ActionType, Played},
+        action::{Action, ActionBehavior, ActionType, Played},
         tags::*,
         target::{SecondaryTarget, Target},
     },
@@ -230,6 +230,7 @@ pub fn reset_hand_to_rest_position(
 #[derive(Component)]
 #[require(
 	Action { name: "Crush", description: "Damage 5 front" },
+	ActionType = ActionType::Melee,
 	Damage,
 	FrontTarget,
 	SingleTarget,
@@ -237,7 +238,7 @@ pub fn reset_hand_to_rest_position(
 )]
 pub struct Crush;
 
-impl ActionType for Crush {
+impl ActionBehavior for Crush {
     fn play() -> Observer {
         Observer::new(
             |_trigger: On<Played>,
@@ -332,6 +333,7 @@ impl ActionType for Crush {
 #[derive(Component)]
 #[require(
     Action { name: "Slap", description: "Damage 2 front, move to adjacent tile" },
+    ActionType = ActionType::Melee,
     Damage,
     FrontTarget,
     SingleTarget,
@@ -341,7 +343,7 @@ impl ActionType for Crush {
 )]
 pub struct Slap;
 
-impl ActionType for Slap {
+impl ActionBehavior for Slap {
     fn play() -> Observer {
         Observer::new(
             |_trigger: On<Played>,
@@ -385,6 +387,7 @@ impl ActionType for Slap {
 #[derive(Component)]
 #[require(
     Action { name: "Gaze", description: "Mark 1" },
+    ActionType = ActionType::Cast,
     Debuff,
     FrontTarget,
     SingleTarget,
@@ -392,7 +395,7 @@ impl ActionType for Slap {
 )]
 pub struct Gaze;
 
-impl ActionType for Gaze {
+impl ActionBehavior for Gaze {
     fn play() -> Observer {
         Observer::new(
             |_trigger: On<Played>,
@@ -417,6 +420,7 @@ impl ActionType for Gaze {
         name: "Swallow",
         description: "Move to front. Kill an enemy with 6 HP or less.",
     },
+    ActionType = ActionType::Cast,
     Damage,
     FrontTarget,
     SingleTarget,

@@ -6,7 +6,7 @@ use bevy_hanabi::prelude::*;
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{FrontTarget, LineOfSight, SingleTarget},
         target::Target,
     },
@@ -179,6 +179,7 @@ pub fn spawn_flame(In(result): In<Result<Entity>>, mut commands: Commands) {
 #[derive(Component)]
 #[require(
     Action { name: "Slash", description: "Damage 4 front" },
+    ActionType = ActionType::Melee,
     Damage,
     FrontTarget,
     SingleTarget,
@@ -186,7 +187,7 @@ pub fn spawn_flame(In(result): In<Result<Entity>>, mut commands: Commands) {
 )]
 pub struct Reap;
 
-impl ActionType for Reap {
+impl ActionBehavior for Reap {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,

@@ -73,6 +73,7 @@ impl Plugin for ActionPlugin {
             .add_observer(target::add_secondary_target_on_click)
             .add_observer(target::play_primary_target_action)
             .add_observer(target::play_secondary_target_action)
+            .add_observer(trigger_action_animation)
             .add_observer(deselect_played_action)
             .add_observer(card::discard_card_animation)
             .configure_loading_state(
@@ -88,7 +89,7 @@ pub struct Action {
     pub description: &'static str,
 }
 
-pub trait ActionType {
+pub trait ActionBehavior {
     fn play() -> Observer;
 }
 
@@ -115,9 +116,42 @@ pub struct QueuedAction;
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 pub struct InPlay;
+
+#[derive(Component, Debug, Default)]
+pub enum ActionType {
+    #[default]
+    Melee,
+    Cast,
+}
+
 #[derive(EntityEvent)]
 pub struct Played {
     pub entity: Entity,
+}
+
+#[derive(EntityEvent)]
+pub struct Melee {
+    pub entity: Entity,
+}
+
+#[derive(EntityEvent)]
+pub struct Cast {
+    pub entity: Entity,
+}
+
+pub fn trigger_action_animation(
+    trigger: On<Played>,
+    mut commands: Commands,
+    action_query: Query<(&OwnedByUnit, &ActionType)>,
+) {
+    let Ok((OwnedByUnit(unit), action_type)) = action_query.get(trigger.entity) else {
+        return;
+    };
+
+    match action_type {
+        ActionType::Melee => commands.trigger(Melee { entity: *unit }),
+        ActionType::Cast => commands.trigger(Cast { entity: *unit }),
+    }
 }
 
 pub fn deselect_played_action(

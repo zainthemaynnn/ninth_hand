@@ -3,7 +3,7 @@ use bevy_asset_loader::prelude::*;
 
 use crate::{
     actions::{
-        action::{Action, ActionType, OwnedByUnit, Played},
+        action::{Action, ActionBehavior, ActionType, OwnedByUnit, Played},
         tags::{self, *},
         target::Target,
     },
@@ -18,12 +18,12 @@ use crate::{
 pub struct MortalAssets {
     #[asset(path = "gltf/enemy/mortal.glb#Scene0")]
     pub mortal: Handle<WorldAsset>,
-    #[asset(path = "gltf/enemy/mortal.glb#Animation0")]
-    pub case: Handle<AnimationClip>,
     #[asset(path = "gltf/enemy/mortal.glb#Animation1")]
     pub idle: Handle<AnimationClip>,
     #[asset(path = "gltf/enemy/mortal.glb#Animation2")]
     pub melee: Handle<AnimationClip>,
+    #[asset(path = "gltf/enemy/mortal.glb#Animation0")]
+    pub cast: Handle<AnimationClip>,
 }
 
 #[derive(Component, Default)]
@@ -50,6 +50,8 @@ impl UnitAssetResource for MortalAssets {
 #[derive(Component)]
 pub struct MortalAnimations {
     pub idle: AnimationNodeIndex,
+    pub melee: AnimationNodeIndex,
+    pub cast: AnimationNodeIndex,
 }
 
 impl UnitAnimations for MortalAnimations {
@@ -58,11 +60,21 @@ impl UnitAnimations for MortalAnimations {
     fn new(assets: &Self::Assets, graph: &mut AnimationGraph) -> Self {
         Self {
             idle: graph.add_clip(assets.idle.clone(), 1.0, graph.root),
+            melee: graph.add_clip(assets.melee.clone(), 1.0, graph.root),
+            cast: graph.add_clip(assets.cast.clone(), 1.0, graph.root),
         }
     }
 
     fn idle(&self) -> Option<Vec<AnimationNodeIndex>> {
         Some(vec![self.idle])
+    }
+
+    fn melee(&self) -> Option<AnimationNodeIndex> {
+        Some(self.melee)
+    }
+
+    fn cast(&self) -> Option<AnimationNodeIndex> {
+        Some(self.cast)
     }
 }
 
@@ -74,6 +86,7 @@ impl UnitType for Mortal {
 #[derive(Component)]
 #[require(
     Action { name: "Punch", description: "Damage 5 front" },
+    ActionType = ActionType::Melee,
     tags::Damage,
     FrontTarget,
     SingleTarget,
@@ -81,7 +94,7 @@ impl UnitType for Mortal {
 )]
 pub struct Punch;
 
-impl ActionType for Punch {
+impl ActionBehavior for Punch {
     fn play() -> Observer {
         Observer::new(
             |trigger: On<Played>,
