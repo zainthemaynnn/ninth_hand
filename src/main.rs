@@ -19,6 +19,7 @@ use crate::{
         impi::Impi, nine::Nine, presence::Presence, symmetra::Symmetra,
     },
     damage::DamagePlugin,
+    dialogue::{Dialogue, DialogueEvent, DialogueNext, DialoguePlugin},
     director::DirectorPlugin,
     enemy::{EnemyPlugin, mortal::Mortal},
     field::{FieldPlugin, HexCoord, load_field},
@@ -32,6 +33,7 @@ pub mod actions;
 pub mod asset;
 pub mod character;
 pub mod damage;
+pub mod dialogue;
 pub mod director;
 pub mod enemy;
 pub mod field;
@@ -61,6 +63,7 @@ fn main() {
             TurnPlugin,
             NineUiPlugin,
             DamagePlugin,
+            DialoguePlugin,
             EnemyPlugin,
             StatusPlugin,
             DirectorPlugin,
@@ -156,6 +159,8 @@ fn entry(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut dialogue_assets: ResMut<Assets<Dialogue>>,
+    mut dialogue_events: MessageWriter<DialogueEvent>,
     mortal_query: Query<Entity, With<Mortal>>,
     nine_query: Single<Entity, With<Nine>>,
     symmetra_query: Single<Entity, With<Symmetra>>,

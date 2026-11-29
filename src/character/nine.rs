@@ -66,6 +66,8 @@ pub struct NineAssets {
     pub smoke: Handle<Image>,
     #[asset(path = "img/font/monteiro-lobato-font/MonteiroLobato-4on9.ttf")]
     pub font: Handle<Font>,
+    #[asset(path = "audio/voice/nine.wav")]
+    pub voice: Handle<AudioSource>,
 }
 
 impl UnitAssetResource for NineAssets {

@@ -82,6 +82,8 @@ pub struct SymmetraAssets {
     pub glyph: Handle<AudioSource>,
     #[asset(path = "img/font/frostbite/FROSTBITE-Narrow.ttf")]
     pub font: Handle<Font>,
+    #[asset(path = "audio/voice/symmetra.wav")]
+    pub voice: Handle<AudioSource>,
 }
 
 impl UnitAssetResource for SymmetraAssets {
