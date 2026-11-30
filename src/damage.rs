@@ -1,7 +1,7 @@
 use bevy::{color::palettes, platform::collections::HashMap, prelude::*};
 use bevy_asset_loader::prelude::*;
 
-use crate::{asset::GameState, ui::FloatyTextEvent};
+use crate::{asset::GameState, ui::FloatyTextEvent, unit::UnitTint};
 
 pub struct DamagePlugin;
 
@@ -16,19 +16,23 @@ impl Plugin for DamagePlugin {
             (
                 (apply_damage_events, apply_resist, apply_damage_buffers).chain(),
                 show_damage_events,
+                animate_damage_flashes,
             )
                 .run_if(in_state(GameState::InGame)),
-        );
+        )
+        .add_observer(flash_damaged_unit);
     }
 }
 
-#[derive(Message)]
+#[derive(Message, EntityEvent, Clone)]
 pub struct DamageEvent {
     pub damage: Damage,
+    #[event_target]
     pub target: Entity,
 }
 
 pub fn apply_damage_events(
+    mut commands: Commands,
     mut events: MessageReader<DamageEvent>,
     mut buf_query: Query<&mut DamageBuffer>,
 ) {
@@ -39,6 +43,69 @@ pub fn apply_damage_events(
     {
         let mut damage_buf = buf_query.get_mut(*e_target).unwrap();
         damage_buf.0.push(damage.clone());
+        commands.trigger(DamageEvent {
+            damage: damage.clone(),
+            target: *e_target,
+        });
+    }
+}
+
+#[derive(Component)]
+struct DamageFlash {
+    elapsed: f32,
+    previous_tint: Option<UnitTint>,
+}
+
+fn flash_damaged_unit(
+    trigger: On<DamageEvent>,
+    mut commands: Commands,
+    tint_query: Query<(Option<&UnitTint>, Option<&DamageFlash>)>,
+) {
+    let target = trigger.event().target;
+    let previous_tint = tint_query.get(target).ok().and_then(|(tint, flash)| {
+        if let Some(flash) = flash {
+            flash.previous_tint.clone()
+        } else {
+            tint.cloned()
+        }
+    });
+    commands.entity(target).insert((
+        UnitTint {
+            color: Color::srgb(1.0, 0.0, 0.0),
+            t: 0.0,
+        },
+        DamageFlash {
+            elapsed: 0.0,
+            previous_tint,
+        },
+    ));
+}
+
+fn animate_damage_flashes(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut flashes: Query<(Entity, &mut DamageFlash, &mut UnitTint)>,
+) {
+    const DURATION: f32 = 0.24;
+    for (entity, mut flash, mut tint) in &mut flashes {
+        flash.elapsed += time.delta_secs();
+        let progress = (flash.elapsed / DURATION).clamp(0.0, 1.0);
+        tint.t = if progress < 0.35 {
+            progress / 0.35
+        } else {
+            (1.0 - progress) / 0.65
+        };
+
+        if progress >= 1.0 {
+            let previous_tint = flash.previous_tint.clone();
+            let mut entity_commands = commands.entity(entity);
+            entity_commands.remove::<DamageFlash>();
+            if let Some(previous_tint) = previous_tint {
+                entity_commands.insert(previous_tint);
+            } else {
+                entity_commands.remove::<UnitTint>();
+            }
+        }
     }
 }
 

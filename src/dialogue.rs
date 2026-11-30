@@ -47,10 +47,7 @@ impl Plugin for DialoguePlugin {
             .init_asset::<Dialogue>()
             .add_message::<DialogueEvent>()
             .add_systems(Startup, init_dialogue_box)
-            .add_systems(
-                Update,
-                (prepare_dialogue_block, speak_dialogue).chain(),
-            )
+            .add_systems(Update, (prepare_dialogue_block, speak_dialogue).chain())
             .add_systems(Update, (apply_portrait_layers, track_portrait_camera));
     }
 }
@@ -230,7 +227,10 @@ fn prepare_dialogue_block(
 
     for event in events.read() {
         match event {
-            DialogueEvent::Say { dialogue: dialogue_handle, portrait } => {
+            DialogueEvent::Say {
+                dialogue: dialogue_handle,
+                portrait,
+            } => {
                 let Some(dialogue) = dialogue_assets.get(dialogue_handle) else {
                     warn!("dialogue asset {dialogue_handle:?} is not loaded");
                     continue;
@@ -315,7 +315,10 @@ fn clear_portrait(
     }
     if let Some(target) = state.target.take() {
         commands.entity(target).remove::<DialoguePortraitSubject>();
-        for (entity, original) in original_layers.iter().filter(|(_, value)| value.owner == target) {
+        for (entity, original) in original_layers
+            .iter()
+            .filter(|(_, value)| value.owner == target)
+        {
             if let Some(layers) = &original.layers {
                 commands.entity(entity).insert(layers.clone());
             } else {

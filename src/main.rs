@@ -19,9 +19,9 @@ use crate::{
         impi::Impi, nine::Nine, presence::Presence, symmetra::Symmetra,
     },
     damage::DamagePlugin,
-    dialogue::{Dialogue, DialogueEvent, DialogueNext, DialoguePlugin},
+    dialogue::{Dialogue, DialogueEvent, DialoguePlugin},
     director::DirectorPlugin,
-    enemy::{EnemyPlugin, mortal::Mortal},
+    enemy::{EnemyPlugin, armored::Armored, hatted::Hatted, hooded::Hooded},
     field::{FieldPlugin, HexCoord, load_field},
     status::StatusPlugin,
     turn::{Cpu, Player, TurnPlugin},
@@ -111,9 +111,11 @@ fn main() {
                     .pipe(character::carty::spawn_flame),
                 crate::unit::spawn_at_location::<Fractal, Player>(HexCoord::new(1, -4))
                     .pipe(character::fractal::spawn_fractal_head),
-                crate::unit::spawn_at_location::<Mortal, Cpu>(HexCoord::new(1, -1))
+                crate::unit::spawn_at_location::<Hatted, Cpu>(HexCoord::new(1, -1))
                     .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Mortal, Cpu>(HexCoord::new(0, -3))
+                crate::unit::spawn_at_location::<Armored, Cpu>(HexCoord::new(0, -3))
+                    .pipe(|_in: In<Result<Entity>>| {}),
+                crate::unit::spawn_at_location::<Hooded, Cpu>(HexCoord::new(-1, -3))
                     .pipe(|_in: In<Result<Entity>>| {}),
                 entry.before(actions::card::set_action_bar),
             )
@@ -159,9 +161,8 @@ fn entry(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut dialogue_assets: ResMut<Assets<Dialogue>>,
-    mut dialogue_events: MessageWriter<DialogueEvent>,
-    mortal_query: Query<Entity, With<Mortal>>,
+    _dialogue_assets: ResMut<Assets<Dialogue>>,
+    _dialogue_events: MessageWriter<DialogueEvent>,
     nine_query: Single<Entity, With<Nine>>,
     symmetra_query: Single<Entity, With<Symmetra>>,
     impi_query: Single<Entity, With<Impi>>,
@@ -193,23 +194,7 @@ fn entry(
         Transform::from_xyz(24.0, 24.0, 0.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    let mut mortals = mortal_query.iter();
-    let e_mortal = mortals.next().unwrap();
-    let e_mortal2 = mortals.next().unwrap();
-
     let e_nine = nine_query.into_inner();
-
-    commands
-        .spawn((crate::enemy::mortal::Punch, OwnedByUnit(e_mortal)))
-        .with_children(|parent| {
-            parent.spawn(crate::enemy::mortal::Punch::play().with_entity(parent.target_entity()));
-        });
-
-    commands
-        .spawn((crate::enemy::mortal::Punch, OwnedByUnit(e_mortal2)))
-        .with_children(|parent| {
-            parent.spawn(crate::enemy::mortal::Punch::play().with_entity(parent.target_entity()));
-        });
 
     commands
         .spawn((crate::character::nine::Crush, OwnedByUnit(e_nine)))

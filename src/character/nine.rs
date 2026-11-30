@@ -4,9 +4,8 @@ use std::{
 };
 
 use bevy::{
-    animation::RepeatAnimation,
-    ecs::relationship::Relationship, platform::collections::HashMap, prelude::*,
-    world_serialization::WorldInstanceReady,
+    animation::RepeatAnimation, ecs::relationship::Relationship, platform::collections::HashMap,
+    prelude::*, world_serialization::WorldInstanceReady,
 };
 use bevy_asset_loader::prelude::*;
 use bevy_hanabi::prelude::*;

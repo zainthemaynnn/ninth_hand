@@ -25,6 +25,7 @@ impl Plugin for UnitPlugin {
                     reposition::<Player>,
                     reposition::<Cpu>,
                     refresh_hovered_unit_health,
+                    refresh_unit_tint_materials,
                     return_to_idle,
                 ),
             )
@@ -35,6 +36,8 @@ impl Plugin for UnitPlugin {
             .add_observer(show_unit_health)
             .add_observer(show_unit_resist)
             .add_observer(show_unit_text)
+            .add_observer(apply_unit_tint)
+            .add_observer(remove_unit_tint)
             .add_observer(select_unit)
             .add_observer(deselect_unit_on_cell_unhover)
             .add_observer(enforce_one::<HoveredUnit>);
@@ -581,3 +584,102 @@ pub struct UnitColor(pub Color);
 
 #[derive(Component, Debug, Clone)]
 pub struct UnitFont(pub Handle<Font>);
+
+/// Temporarily blends every standard material on a unit toward `color`.
+/// `t` is the blend amount: 0 keeps the original color, 1 uses the tint.
+#[derive(Component, Debug, Clone)]
+pub struct UnitTint {
+    pub color: Color,
+    pub t: f32,
+}
+
+/// Original material handle retained while a unit tint is applied.
+#[derive(Component)]
+struct OriginalUnitMaterial {
+    original: Handle<StandardMaterial>,
+    tinted: Handle<StandardMaterial>,
+}
+
+fn apply_unit_tint(
+    trigger: On<Add, UnitTint>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    tint_query: Query<&UnitTint>,
+    material_query: Query<(
+        &MeshMaterial3d<StandardMaterial>,
+        Option<&OriginalUnitMaterial>,
+    )>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Ok(tint) = tint_query.get(trigger.entity) else {
+        return;
+    };
+
+    for entity in children.iter_descendants(trigger.entity) {
+        let Ok((material_handle, original_handle)) = material_query.get(entity) else {
+            continue;
+        };
+        let original_handle = original_handle
+            .map(|original| original.original.clone())
+            .unwrap_or_else(|| material_handle.0.clone());
+        let Some(original) = materials.get(&original_handle) else {
+            continue;
+        };
+        let mut tinted = original.clone();
+        tinted.base_color = original
+            .base_color
+            .to_linear()
+            .lerp(tint.color.to_linear(), tint.t.clamp(0.0, 1.0))
+            .into();
+        let tinted_handle = materials.add(tinted);
+
+        commands.entity(entity).insert((
+            OriginalUnitMaterial {
+                original: original_handle,
+                tinted: tinted_handle.clone(),
+            },
+            MeshMaterial3d(tinted_handle),
+        ));
+    }
+}
+
+fn refresh_unit_tint_materials(
+    units: Query<(Entity, &UnitTint)>,
+    children: Query<&Children>,
+    originals: Query<&OriginalUnitMaterial>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (unit, tint) in &units {
+        for entity in children.iter_descendants(unit) {
+            let Ok(original) = originals.get(entity) else {
+                continue;
+            };
+            let Some(original_material) = materials.get(&original.original) else {
+                continue;
+            };
+            let base_color = original_material.base_color;
+            if let Some(mut tinted_material) = materials.get_mut(&original.tinted) {
+                tinted_material.base_color = base_color
+                    .to_linear()
+                    .lerp(tint.color.to_linear(), tint.t.clamp(0.0, 1.0))
+                    .into();
+            }
+        }
+    }
+}
+
+fn remove_unit_tint(
+    trigger: On<Remove, UnitTint>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    originals: Query<&OriginalUnitMaterial>,
+) {
+    for entity in children.iter_descendants(trigger.entity) {
+        if let Ok(original) = originals.get(entity) {
+            commands
+                .entity(entity)
+                .insert(MeshMaterial3d(original.original.clone()))
+                .remove::<OriginalUnitMaterial>();
+        }
+    }
+}
