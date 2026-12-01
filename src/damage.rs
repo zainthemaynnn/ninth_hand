@@ -1,7 +1,8 @@
 use bevy::{color::palettes, platform::collections::HashMap, prelude::*};
 use bevy_asset_loader::prelude::*;
+use rand::RngExt;
 
-use crate::{asset::GameState, ui::FloatyTextEvent, unit::UnitTint};
+use crate::{asset::GameState, ui::FloatyTextEvent, unit::animation::UnitTint};
 
 pub struct DamagePlugin;
 
@@ -9,6 +10,9 @@ impl Plugin for DamagePlugin {
     fn build(&self, app: &mut App) {
         app.configure_loading_state(
             LoadingStateConfig::new(GameState::AssetLoading).load_collection::<DamageAssets>(),
+        )
+        .configure_loading_state(
+            LoadingStateConfig::new(GameState::AssetLoading).load_collection::<SfxAssets>(),
         )
         .add_message::<DamageEvent>()
         .add_systems(
@@ -29,6 +33,16 @@ pub struct DamageEvent {
     pub damage: Damage,
     #[event_target]
     pub target: Entity,
+}
+
+#[derive(AssetCollection, Resource)]
+pub struct SfxAssets {
+    #[asset(path = "audio/sfx/punch.wav")]
+    pub punch: Handle<AudioSource>,
+    #[asset(path = "audio/sfx/punch_2.wav")]
+    pub punch_2: Handle<AudioSource>,
+    #[asset(path = "audio/sfx/punch_3.wav")]
+    pub punch_3: Handle<AudioSource>,
 }
 
 pub fn apply_damage_events(
@@ -60,6 +74,7 @@ fn flash_damaged_unit(
     trigger: On<DamageEvent>,
     mut commands: Commands,
     tint_query: Query<(Option<&UnitTint>, Option<&DamageFlash>)>,
+    sfx: Res<SfxAssets>,
 ) {
     let target = trigger.event().target;
     let previous_tint = tint_query.get(target).ok().and_then(|(tint, flash)| {
@@ -79,6 +94,13 @@ fn flash_damaged_unit(
             previous_tint,
         },
     ));
+
+    let punch = match rand::rng().random_range(0..3) {
+        0 => sfx.punch.clone(),
+        1 => sfx.punch_2.clone(),
+        _ => sfx.punch_3.clone(),
+    };
+    commands.spawn((AudioPlayer::new(punch), PlaybackSettings::DESPAWN));
 }
 
 fn animate_damage_flashes(

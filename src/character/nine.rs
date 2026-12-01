@@ -24,7 +24,11 @@ use crate::{
     field::{Field, HexCoord, MovementEvent, OccupiedByUnit, OccupyingCell},
     status::{Mark, Stacks},
     turn::{Cpu, Killed, Player, TurnHanger},
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
+    unit::{
+        Unit, UnitColor, UnitDesc, UnitPriority,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 pub struct NinePlugin;
@@ -49,7 +53,7 @@ impl Plugin for NinePlugin {
 pub struct NineAssets {
     #[asset(path = "gltf/nine.glb")]
     pub nine: Handle<Gltf>,
-    #[asset(path = "gltf/nine.glb#Scene2")]
+    #[asset(path = "gltf/nine.glb#Scene0")]
     pub nine_model: Handle<WorldAsset>,
     #[asset(path = "gltf/nine.glb#Animation0")]
     pub idle: Handle<AnimationClip>,

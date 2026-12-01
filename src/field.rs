@@ -4,7 +4,7 @@ use bevy_tweening::{
     lens::TransformPositionLens,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, SQRT_3},
     marker::PhantomData,
     time::Duration,
@@ -321,6 +321,38 @@ impl<T: Team> Field<T> {
         return adj;
     }
 
+    /// Returns field cells reachable from `position` within `max_depth` steps.
+    /// The starting cell is excluded from the result.
+    pub fn get_bfs_cells(&self, position: HexCoord, max_depth: u32) -> Vec<Entity> {
+        if max_depth == 0 {
+            return Vec::new();
+        }
+
+        let mut visited = HashSet::from([position]);
+        let mut queue = VecDeque::from([(position, 0_u32)]);
+        let mut cells = Vec::new();
+
+        while let Some((coord, depth)) = queue.pop_front() {
+            if depth >= max_depth {
+                continue;
+            }
+
+            for direction in HexCoord::DIRECTIONS {
+                let neighbor = coord + direction;
+                if !visited.insert(neighbor) {
+                    continue;
+                }
+
+                if let Some(&e_cell) = self.cells.get(&neighbor) {
+                    cells.push(e_cell);
+                    queue.push_back((neighbor, depth + 1));
+                }
+            }
+        }
+
+        cells
+    }
+
     pub fn to_world_space(&self, coord: HexCoord) -> Transform {
         self.origin_transform
             * Transform::from_xyz(
@@ -418,7 +450,7 @@ pub struct MovementStack {
 
 impl Default for MovementStack {
     fn default() -> Self {
-        let mut cooldown = Timer::new(Duration::from_millis(500), TimerMode::Repeating);
+        let mut cooldown = Timer::new(Duration::from_millis(250), TimerMode::Repeating);
         cooldown.pause();
         Self {
             steps: Vec::default(),

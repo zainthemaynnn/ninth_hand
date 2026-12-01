@@ -14,7 +14,11 @@ use crate::{
     damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, Resist},
     field::OccupiedByUnit,
     turn::Player,
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
+    unit::{
+        Unit, UnitColor, UnitDesc, UnitPriority,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 pub struct CartyPlugin;

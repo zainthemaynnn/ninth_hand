@@ -124,6 +124,10 @@ pub struct CardAssets {
     pub card_art: HashMap<AssetFileStem, Handle<Image>>,
     #[asset(path = "img/patterns/nineslice", collection(typed, mapped))]
     pub patterns: HashMap<AssetFileStem, Handle<Image>>,
+    #[asset(path = "audio/sfx/card_draw_2.wav")]
+    pub card_draw_2: Handle<AudioSource>,
+    #[asset(path = "audio/sfx/card_draw_3.wav")]
+    pub card_draw_3: Handle<AudioSource>,
 }
 
 pub(crate) fn create_action_card(
@@ -488,7 +492,14 @@ pub fn select_deselect_card(
 pub fn select_card_animation(
     trigger: On<Add, SelectedCard>,
     mut anim_query: Query<&mut TweenAnim>,
+    mut commands: Commands,
+    card_assets: Res<CardAssets>,
 ) {
+    commands.spawn((
+        AudioPlayer::new(card_assets.card_draw_2.clone()),
+        PlaybackSettings::DESPAWN,
+    ));
+
     let mut selection_tween = Tween::new(
         EaseFunction::QuadraticOut,
         Duration::from_millis(200),
@@ -509,7 +520,14 @@ pub fn select_card_animation(
 pub fn deselect_card_animation(
     trigger: On<Remove, SelectedCard>,
     mut anim_query: Query<&mut TweenAnim>,
+    mut commands: Commands,
+    card_assets: Res<CardAssets>,
 ) {
+    commands.spawn((
+        AudioPlayer::new(card_assets.card_draw_3.clone()),
+        PlaybackSettings::DESPAWN,
+    ));
+
     let mut selection_tween = Tween::new(
         EaseFunction::QuadraticOut,
         Duration::from_millis(200),

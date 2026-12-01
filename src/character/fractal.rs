@@ -19,7 +19,11 @@ use crate::{
     field::OccupiedByUnit,
     systems::find_named_node,
     turn::Player,
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
+    unit::{
+        Unit, UnitColor, UnitDesc, UnitPriority,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 pub struct FractalPlugin;

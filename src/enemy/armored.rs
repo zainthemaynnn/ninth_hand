@@ -11,7 +11,11 @@ use crate::{
     enemy::ai::RandomAi,
     field::OccupiedByUnit,
     turn::Cpu,
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitDesc, UnitType},
+    unit::{
+        Unit, UnitDesc,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 #[derive(AssetCollection, Resource)]
@@ -35,8 +39,8 @@ pub struct ArmoredAssets {
         passive: "At the start of each turn, loses and gains 1 Defense",
         flavor: "My hatred for evil.. it burns through my veins!",
     },
-    Health(999.0),
-    HealthCap(999.0),
+    Health(3.0),
+    HealthCap(3.0),
     RandomAi,
 )]
 pub struct Armored;

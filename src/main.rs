@@ -15,8 +15,7 @@ use crate::{
     actions::action::{ActionBehavior, ActionPlugin, OwnedByUnit},
     asset::{GameState, NineAssetPlugin},
     character::{
-        CharacterPlugins, animus::Animus, carty::Carty, fractal::Fractal, grease::Grease,
-        impi::Impi, nine::Nine, presence::Presence, symmetra::Symmetra,
+        CharacterPlugins, nine::Nine, symmetra::Symmetra,
     },
     damage::DamagePlugin,
     dialogue::{Dialogue, DialogueEvent, DialoguePlugin},
@@ -90,32 +89,19 @@ fn main() {
                     )
                 })
                 .pipe(load_field::<Cpu>),
-                crate::unit::spawn_at_location::<Nine, Player>(HexCoord::new(0, 0))
+                crate::unit::animation::spawn_at_location::<Nine, Player>(HexCoord::new(0, 0))
                     .pipe(character::nine::spawn_with_hand),
-                crate::unit::spawn_at_location::<Symmetra, Player>(HexCoord::new(2, -1)).pipe(
-                    |e_symmetra: In<Result<Entity>>, mut commands: Commands| {
+                crate::unit::animation::spawn_at_location::<Symmetra, Player>(HexCoord::new(2, -1))
+                    .pipe(|e_symmetra: In<Result<Entity>>, mut commands: Commands| {
                         commands
                             .entity(*e_symmetra.as_ref().unwrap())
                             .observe(character::symmetra::setup_symmetra_model);
-                    },
-                ),
-                crate::unit::spawn_at_location::<Impi, Player>(HexCoord::new(-2, 1))
+                    }),
+                crate::unit::animation::spawn_at_location::<Hatted, Cpu>(HexCoord::new(1, -1))
                     .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Animus, Player>(HexCoord::new(-2, -1))
+                crate::unit::animation::spawn_at_location::<Armored, Cpu>(HexCoord::new(0, -3))
                     .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Grease, Player>(HexCoord::new(2, -3))
-                    .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Presence, Player>(HexCoord::new(-1, -3))
-                    .pipe(character::presence::spawn_presence_smoke),
-                crate::unit::spawn_at_location::<Carty, Player>(HexCoord::new(0, -2))
-                    .pipe(character::carty::spawn_flame),
-                crate::unit::spawn_at_location::<Fractal, Player>(HexCoord::new(1, -4))
-                    .pipe(character::fractal::spawn_fractal_head),
-                crate::unit::spawn_at_location::<Hatted, Cpu>(HexCoord::new(1, -1))
-                    .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Armored, Cpu>(HexCoord::new(0, -3))
-                    .pipe(|_in: In<Result<Entity>>| {}),
-                crate::unit::spawn_at_location::<Hooded, Cpu>(HexCoord::new(-1, -3))
+                crate::unit::animation::spawn_at_location::<Hooded, Cpu>(HexCoord::new(-1, -3))
                     .pipe(|_in: In<Result<Entity>>| {}),
                 entry.before(actions::card::set_action_bar),
             )
@@ -165,8 +151,6 @@ fn entry(
     _dialogue_events: MessageWriter<DialogueEvent>,
     nine_query: Single<Entity, With<Nine>>,
     symmetra_query: Single<Entity, With<Symmetra>>,
-    impi_query: Single<Entity, With<Impi>>,
-    animus_query: Single<Entity, With<Animus>>,
 ) {
     info!("entry");
 
@@ -243,48 +227,5 @@ fn entry(
                 crate::character::symmetra::SummonGreenGlyph::play()
                     .with_entity(parent.target_entity()),
             );
-        });
-
-    let e_impi = impi_query.into_inner();
-
-    commands
-        .spawn((crate::character::impi::Poke, OwnedByUnit(e_impi)))
-        .with_children(|parent| {
-            parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
-        });
-
-    commands
-        .spawn((crate::character::impi::Poke, OwnedByUnit(e_impi)))
-        .with_children(|parent| {
-            parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
-        });
-
-    commands
-        .spawn((crate::character::impi::Poke, OwnedByUnit(e_impi)))
-        .with_children(|parent| {
-            parent.spawn(crate::character::impi::Poke::play().with_entity(parent.target_entity()));
-        });
-
-    let e_animus = animus_query.into_inner();
-
-    commands
-        .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
-        .with_children(|parent| {
-            parent
-                .spawn(crate::character::animus::Smash::play().with_entity(parent.target_entity()));
-        });
-
-    commands
-        .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
-        .with_children(|parent| {
-            parent
-                .spawn(crate::character::animus::Smash::play().with_entity(parent.target_entity()));
-        });
-
-    commands
-        .spawn((crate::character::animus::Smash, OwnedByUnit(e_animus)))
-        .with_children(|parent| {
-            parent
-                .spawn(crate::character::animus::Smash::play().with_entity(parent.target_entity()));
         });
 }

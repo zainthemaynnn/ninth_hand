@@ -10,7 +10,7 @@ use bevy::{
     world_serialization::WorldInstanceReady,
 };
 use bevy_asset_loader::prelude::*;
-use bevy_tweening::{AnimTarget, Tween, TweenAnim};
+use bevy_tweening::{AnimTarget, Lens, Tween, TweenAnim};
 use rand::RngExt;
 
 use crate::{
@@ -20,10 +20,16 @@ use crate::{
         target::Target,
     },
     asset::{GameState, MaterialBaseColorLens},
-    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, Resist},
+    damage::{Damage, DamageEvent, DamageVariant, Health, HealthCap, KillingSomething, Resist},
     field::{FieldCell, OccupiedByUnit},
-    turn::Player,
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitColor, UnitDesc, UnitPriority, UnitType},
+    systems::despawn_tween_entity,
+    turn::{Killed, Player},
+    unit::{
+        Unit, UnitColor, UnitDesc, UnitPriority,
+        animation::UnitTint,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 pub struct SymmetraPlugin;
@@ -34,6 +40,7 @@ impl Plugin for SymmetraPlugin {
             LoadingStateConfig::new(GameState::AssetLoading).load_collection::<SymmetraAssets>(),
         )
         .init_resource::<HexGlow>()
+        .add_observer(symmetra_kill_effect)
         .add_plugins((
             GlyphPlugin::<SummonRedGlyph, RedGlyph>::default(),
             GlyphPlugin::<SummonBlueGlyph, BlueGlyph>::default(),
@@ -141,6 +148,97 @@ pub struct Symmetra;
 impl UnitType for Symmetra {
     type ModelResource = SymmetraAssets;
     type Animations = SymmetraAnimations;
+}
+
+struct TransformScaleLens {
+    start: Vec3,
+    end: Vec3,
+}
+
+impl Lens<Transform> for TransformScaleLens {
+    fn lerp(&mut self, mut target: Mut<Transform>, ratio: f32) {
+        target.scale = self.start.lerp(self.end, ratio);
+    }
+}
+
+struct UnitTintLens {
+    color: Color,
+}
+
+impl Lens<UnitTint> for UnitTintLens {
+    fn lerp(&mut self, mut target: Mut<UnitTint>, ratio: f32) {
+        target.color = self.color;
+        target.t = ratio;
+    }
+}
+
+fn symmetra_kill_effect(
+    trigger: On<KillingSomething>,
+    mut commands: Commands,
+    symmetra_query: Query<&UnitColor, With<Symmetra>>,
+) {
+    let Ok(UnitColor(color)) = symmetra_query.get(trigger.entity) else {
+        return;
+    };
+    let color = *color;
+    let killed = trigger.killed;
+    commands.entity(killed).observe(
+        move |trigger: On<Killed>, mut commands: Commands, transforms: Query<&Transform>| {
+            let entity = trigger.entity;
+            let Ok(transform) = transforms.get(entity) else {
+                return;
+            };
+            let start = transform.scale;
+            let near_zero = 0.1;
+            let z_compressed = Vec3::new(start.x, start.y, near_zero);
+            let x_compressed = Vec3::new(near_zero, start.y, near_zero);
+            let y_compressed = Vec3::splat(near_zero);
+            let scale_tween = Tween::new(
+                EaseFunction::QuadraticIn,
+                Duration::from_millis(150),
+                TransformScaleLens {
+                    start,
+                    end: z_compressed,
+                },
+            )
+            .then(bevy_tweening::Delay::new(Duration::from_millis(500)))
+            .then(Tween::new(
+                EaseFunction::QuadraticIn,
+                Duration::from_millis(150),
+                TransformScaleLens {
+                    start: z_compressed,
+                    end: x_compressed,
+                },
+            ))
+            .then(bevy_tweening::Delay::new(Duration::from_millis(500)))
+            .then(Tween::new(
+                EaseFunction::QuadraticIn,
+                Duration::from_millis(150),
+                TransformScaleLens {
+                    start: x_compressed,
+                    end: y_compressed,
+                },
+            ));
+
+            commands.entity(entity).insert(UnitTint { color, t: 0.0 });
+            commands
+                .spawn((
+                    TweenAnim::new(scale_tween),
+                    AnimTarget::component::<Transform>(entity),
+                ))
+                .observe(despawn_tween_entity);
+            commands
+                .spawn((
+                    TweenAnim::new(Tween::new(
+                        EaseFunction::Linear,
+                        Duration::from_millis(1450),
+                        UnitTintLens { color },
+                    )),
+                    AnimTarget::component::<UnitTint>(entity),
+                ))
+                .observe(despawn_tween_entity);
+        },
+    );
 }
 
 #[derive(Component)]

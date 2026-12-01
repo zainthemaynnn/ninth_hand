@@ -11,7 +11,11 @@ use crate::{
     enemy::ai::RandomAi,
     field::OccupiedByUnit,
     turn::Cpu,
-    unit::{Unit, UnitAnimations, UnitAssetResource, UnitDesc, UnitType},
+    unit::{
+        Unit, UnitDesc,
+        animation::UnitType,
+        animation::{UnitAnimations, UnitAssetResource},
+    },
 };
 
 #[derive(AssetCollection, Resource)]
