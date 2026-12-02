@@ -12,11 +12,9 @@ use bevy_hanabi::prelude::*;
 use bevy_tweening::TweeningPlugin;
 
 use crate::{
-    actions::action::{ActionBehavior, ActionPlugin, OwnedByUnit},
+    actions::action::{ActionPlugin, SpawnAction},
     asset::{GameState, NineAssetPlugin},
-    character::{
-        CharacterPlugins, nine::Nine, symmetra::Symmetra,
-    },
+    character::{CharacterPlugins, nine::Nine, symmetra::Symmetra},
     damage::DamagePlugin,
     dialogue::{Dialogue, DialogueEvent, DialoguePlugin},
     director::DirectorPlugin,
@@ -180,52 +178,13 @@ fn entry(
 
     let e_nine = nine_query.into_inner();
 
-    commands
-        .spawn((crate::character::nine::Crush, OwnedByUnit(e_nine)))
-        .with_children(|parent| {
-            parent.spawn(crate::character::nine::Crush::play().with_entity(parent.target_entity()));
-        });
-    commands
-        .spawn((crate::character::nine::Slap, OwnedByUnit(e_nine)))
-        .with_children(|parent| {
-            parent.spawn(crate::character::nine::Slap::play().with_entity(parent.target_entity()));
-        });
+    commands.spawn_action(e_nine, crate::character::nine::Crush);
+    commands.spawn_action(e_nine, crate::character::nine::Slap);
+    commands.spawn_action(e_nine, crate::character::nine::Swallow);
 
     let e_symmetra = symmetra_query.into_inner();
 
-    commands
-        .spawn((
-            crate::character::symmetra::SummonRedGlyph,
-            OwnedByUnit(e_symmetra),
-        ))
-        .with_children(|parent| {
-            parent.spawn(
-                crate::character::symmetra::SummonRedGlyph::play()
-                    .with_entity(parent.target_entity()),
-            );
-        });
-
-    commands
-        .spawn((
-            crate::character::symmetra::SummonBlueGlyph,
-            OwnedByUnit(e_symmetra),
-        ))
-        .with_children(|parent| {
-            parent.spawn(
-                crate::character::symmetra::SummonBlueGlyph::play()
-                    .with_entity(parent.target_entity()),
-            );
-        });
-
-    commands
-        .spawn((
-            crate::character::symmetra::SummonGreenGlyph,
-            OwnedByUnit(e_symmetra),
-        ))
-        .with_children(|parent| {
-            parent.spawn(
-                crate::character::symmetra::SummonGreenGlyph::play()
-                    .with_entity(parent.target_entity()),
-            );
-        });
+    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonRedGlyph);
+    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonBlueGlyph);
+    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonGreenGlyph);
 }
