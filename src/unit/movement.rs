@@ -63,7 +63,10 @@ fn handle_movement_cell_click(
     turn_state: Res<State<TurnState>>,
     player_field: Res<Field<Player>>,
     movement_cells: Query<Entity, With<MovementCell>>,
-    clicked_cell: Query<(&HexCoord, Option<&OccupiedByUnit>, Option<&MovementCell>), With<FieldCell>>,
+    clicked_cell: Query<
+        (&HexCoord, Option<&OccupiedByUnit>, Option<&MovementCell>),
+        With<FieldCell>,
+    >,
     player_units: Query<(), With<Player>>,
     mut moving_unit: Query<(&mut MovementStack, &mut AvailableMoves, &OccupyingCell), With<Player>>,
     cell_coords: Query<&HexCoord>,
@@ -118,7 +121,9 @@ fn handle_movement_cell_click(
 
         let mut previous = *start;
         for next in path {
-            stack.steps.push(HexCoord::new(next.q - previous.q, next.r - previous.r));
+            stack
+                .steps
+                .push(HexCoord::new(next.q - previous.q, next.r - previous.r));
             previous = next;
         }
         available_moves.0 -= move_count;

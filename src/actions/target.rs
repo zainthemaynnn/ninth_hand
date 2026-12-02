@@ -3,12 +3,14 @@ use bevy::prelude::*;
 use crate::{
     actions::{
         action::{Action, OwnedByUnit, Played, SelectedAction},
-        tags::{CellTarget, FrontTarget, HasSecondaryTarget},
+        tags::{CellTarget, FrontTarget, HasSecondaryTarget, PatternTarget},
     },
-    field::{Field, HexCoord, HighlightedCell, Highlighter, OccupyingCell},
+    field::{Field, FieldCell, HexCoord, HighlightedCell, Highlighter, OccupyingCell},
     turn::{Cpu, Rival, TurnState},
     unit::Unit,
 };
+
+use crate::character::symmetra::Glyph;
 
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
@@ -42,6 +44,19 @@ pub struct Untargettable;
 pub struct CanTarget {
     pub cells: Vec<Entity>,
 }
+
+#[derive(Component, Default)]
+#[require(CanTarget)]
+pub struct GlyphTarget;
+
+#[derive(Component)]
+pub struct PatternTargetOrigin;
+
+#[derive(Component)]
+pub struct PatternPreviewHidden(Highlighter);
+
+#[derive(Component)]
+pub struct PatternPreviewAdded;
 
 pub fn update_front_can_target(
     mut action_query: Query<&mut CanTarget, With<FrontTarget>>,
@@ -82,6 +97,16 @@ pub fn update_cell_can_target(
 
     for mut can_target in &mut action_query {
         can_target.cells.clone_from(&cells);
+    }
+}
+
+pub fn update_glyph_can_target(
+    mut action_query: Query<&mut CanTarget, With<GlyphTarget>>,
+    glyph_query: Query<Entity, (With<FieldCell>, With<Glyph>)>,
+) {
+    let glyph_cells = glyph_query.iter().collect::<Vec<_>>();
+    for mut can_target in &mut action_query {
+        can_target.cells.clone_from(&glyph_cells);
     }
 }
 
@@ -145,9 +170,14 @@ pub fn deselect_action_cells_on_deselect(
     highlighted_query: Query<Entity, With<HighlightedCell>>,
 ) {
     for e_cell in highlighted_query {
-        commands
-            .entity(e_cell)
-            .remove::<(HighlightedCell, Targettable, SecondTargettable)>();
+        commands.entity(e_cell).remove::<(
+            HighlightedCell,
+            Targettable,
+            SecondTargettable,
+            PatternTargetOrigin,
+            PatternPreviewHidden,
+            PatternPreviewAdded,
+        )>();
     }
 }
 
@@ -189,16 +219,127 @@ pub fn cell_target(
     }
 }
 
-pub fn add_target_on_click(
-    trigger: On<Pointer<Click>>,
+pub fn glyph_target(
+    trigger: On<Add, SelectedAction>,
     mut commands: Commands,
-    target_query: Query<(), With<Targettable>>,
+    tag_query: Query<(), With<GlyphTarget>>,
+    can_target_query: Query<&CanTarget>,
 ) {
-    let Ok(()) = target_query.get(trigger.entity) else {
+    if !tag_query.contains(trigger.entity) {
+        return;
+    }
+    let Ok(can_target) = can_target_query.get(trigger.entity) else {
+        return;
+    };
+    for &e_cell in &can_target.cells {
+        commands.entity(e_cell).insert(Targettable);
+    }
+}
+
+pub fn preview_pattern_on_hover(
+    trigger: On<Pointer<Over>>,
+    mut commands: Commands,
+    selected_action_query: Query<&PatternTarget, With<SelectedAction>>,
+    hovered_query: Query<(&HexCoord, Option<&Targettable>), With<crate::field::FieldCell>>,
+    cell_query: Query<(Entity, &HexCoord, Option<&Targettable>, Option<&HighlightedCell>)>,
+) {
+    let Ok(pattern) = selected_action_query.single() else {
+        return;
+    };
+    let Ok((hovered_coord, Some(_))) = hovered_query.get(trigger.entity) else {
         return;
     };
 
-    commands.entity(trigger.entity).insert(Target);
+    let affected = pattern
+        .0
+        .iter()
+        .map(|offset| *hovered_coord + *offset)
+        .collect::<std::collections::HashSet<_>>();
+
+    for (e_cell, coord, targettable, highlighted) in &cell_query {
+        if targettable.is_none() {
+            continue;
+        }
+
+        let in_pattern = affected.contains(coord);
+        if in_pattern && highlighted.is_none() {
+            commands.entity(e_cell).insert((
+                HighlightedCell {
+                    ty: Highlighter::Red,
+                },
+                PatternPreviewAdded,
+            ));
+        } else if !in_pattern {
+            if let Some(highlighted) = highlighted {
+                commands
+                    .entity(e_cell)
+                    .insert(PatternPreviewHidden(highlighted.ty));
+                commands.entity(e_cell).remove::<HighlightedCell>();
+            }
+        }
+    }
+}
+
+pub fn restore_targetable_highlights_on_unhover(
+    _trigger: On<Pointer<Out>>,
+    mut commands: Commands,
+    selected_action_query: Query<(), (With<PatternTarget>, With<SelectedAction>)>,
+    hidden_query: Query<(Entity, &PatternPreviewHidden)>,
+    added_query: Query<Entity, With<PatternPreviewAdded>>,
+) {
+    if selected_action_query.single().is_err() {
+        return;
+    }
+
+    for (e_cell, hidden) in &hidden_query {
+        commands
+            .entity(e_cell)
+            .insert(HighlightedCell { ty: hidden.0 });
+        commands.entity(e_cell).remove::<PatternPreviewHidden>();
+    }
+    for e_cell in &added_query {
+        commands
+            .entity(e_cell)
+            .remove::<(HighlightedCell, PatternPreviewAdded)>();
+    }
+}
+
+pub fn add_target_on_click(
+    trigger: On<Pointer<Click>>,
+    mut commands: Commands,
+    target_query: Query<(&HexCoord, Option<&Targettable>)>,
+    selected_action_query: Query<&PatternTarget, With<SelectedAction>>,
+    cell_query: Query<(Entity, &HexCoord, Option<&Targettable>)>,
+) {
+    let Ok((selected_coord, Some(_))) = target_query.get(trigger.entity) else {
+        return;
+    };
+
+    if let Ok(pattern) = selected_action_query.single() {
+        let mut targets = Vec::new();
+        for offset in &pattern.0 {
+            let coord = *selected_coord + *offset;
+            if let Some((e_cell, _, _)) = cell_query
+                .iter()
+                .find(|(_, cell_coord, targettable)| {
+                    **cell_coord == coord && targettable.is_some()
+                })
+            {
+                if !targets.contains(&e_cell) {
+                    targets.push(e_cell);
+                }
+            }
+        }
+        for &e_cell in &targets {
+            commands.entity(e_cell).insert(Target);
+        }
+        if let Some(&e_origin) = targets.first() {
+            // Trigger the action only after every pattern cell has Target.
+            commands.entity(e_origin).insert(PatternTargetOrigin);
+        }
+    } else {
+        commands.entity(trigger.entity).insert(Target);
+    }
 }
 
 pub fn add_secondary_target_on_click(
@@ -217,7 +358,35 @@ pub fn play_primary_target_action(
     _trigger: On<Add, Target>,
     mut commands: Commands,
     state: Res<State<TurnState>>,
-    action_query: Query<(Entity, &Action), (With<SelectedAction>, Without<HasSecondaryTarget>)>,
+    action_query: Query<
+        (Entity, &Action, Option<&PatternTarget>),
+        (With<SelectedAction>, Without<HasSecondaryTarget>),
+    >,
+    mut next_state: ResMut<NextState<TurnState>>,
+) {
+    if *state.get() != TurnState::Player {
+        return;
+    }
+
+    let Ok((e_action, action, pattern)) = action_query.single() else {
+        return;
+    };
+
+    if pattern.is_some() {
+        return;
+    }
+
+    info!("playing primary target action {:?}", action.name);
+
+    commands.trigger(Played { entity: e_action });
+    next_state.set(TurnState::PlayerBusy);
+}
+
+pub fn play_pattern_target_action(
+    _trigger: On<Add, PatternTargetOrigin>,
+    mut commands: Commands,
+    state: Res<State<TurnState>>,
+    action_query: Query<(Entity, &Action), (With<SelectedAction>, With<PatternTarget>)>,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
     if *state.get() != TurnState::Player {

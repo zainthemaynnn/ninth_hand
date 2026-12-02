@@ -32,6 +32,7 @@ impl Plugin for ActionPlugin {
                 (
                     target::update_front_can_target,
                     target::update_cell_can_target,
+                    target::update_glyph_can_target,
                     target::update_secondary_can_target,
                 )
                     .chain()
@@ -42,6 +43,7 @@ impl Plugin for ActionPlugin {
                 (
                     target::update_front_can_target,
                     target::update_cell_can_target,
+                    target::update_glyph_can_target,
                     target::update_secondary_can_target,
                 )
                     .chain(),
@@ -69,9 +71,13 @@ impl Plugin for ActionPlugin {
             .add_observer(target::active_unit_target)
             .add_observer(target::front_target)
             .add_observer(target::cell_target)
+            .add_observer(target::glyph_target)
+            .add_observer(target::preview_pattern_on_hover)
+            .add_observer(target::restore_targetable_highlights_on_unhover)
             .add_observer(target::add_target_on_click)
             .add_observer(target::add_secondary_target_on_click)
             .add_observer(target::play_primary_target_action)
+            .add_observer(target::play_pattern_target_action)
             .add_observer(target::play_secondary_target_action)
             .add_observer(trigger_action_animation)
             .add_observer(deselect_played_action)
@@ -91,6 +97,20 @@ pub struct Action {
 
 pub trait ActionBehavior {
     fn play() -> Observer;
+}
+
+pub trait SpawnAction {
+    fn spawn_action<T: ActionBehavior + Component>(&mut self, owner: Entity, action: T) -> Entity;
+}
+
+impl SpawnAction for Commands<'_, '_> {
+    fn spawn_action<T: ActionBehavior + Component>(&mut self, owner: Entity, action: T) -> Entity {
+        self.spawn((action, OwnedByUnit(owner)))
+            .with_children(|parent| {
+                parent.spawn(T::play().with_entity(parent.target_entity()));
+            })
+            .id()
+    }
 }
 
 /// The `Unit` owning this action.

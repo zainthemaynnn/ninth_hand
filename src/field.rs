@@ -68,6 +68,16 @@ impl HexCoord {
         Self { q: 0, r: 1 },
     ];
 
+    pub const SEVEN: [Self; 7] = [
+        Self { q: 0, r: 0 },
+        Self { q: 1, r: 0 },
+        Self { q: 1, r: -1 },
+        Self { q: 0, r: -1 },
+        Self { q: -1, r: 0 },
+        Self { q: -1, r: 1 },
+        Self { q: 0, r: 1 },
+    ];
+
     pub fn new(q: i32, r: i32) -> Self {
         Self { q, r }
     }

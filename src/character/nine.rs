@@ -495,8 +495,7 @@ impl ActionBehavior for Gaze {
         Observer::new(
             |_trigger: On<Played>,
              mut commands: Commands,
-             target_query: Single<&OccupiedByUnit, With<Target>>,
-             _unit_query: Query<Entity, With<Nine>>| {
+             target_query: Single<&OccupiedByUnit, With<Target>>| {
                 let occupied_by = target_query.into_inner();
                 let e_target = occupied_by.iter().next().unwrap();
                 commands
@@ -513,19 +512,41 @@ impl ActionBehavior for Gaze {
 #[require(
     Action {
         name: "Swallow",
-        description: "Move to front. Kill an enemy with 6 HP or less.",
+        description: "ABY 3 to enemies in an area",
     },
     ActionType = ActionType::Cast,
     Damage,
-    FrontTarget,
-    SingleTarget,
     LineOfSight,
+    CellTarget,
+    PatternTarget(Vec::from(HexCoord::SEVEN)),
 )]
 pub struct Swallow;
 
-impl Swallow {
-    fn _play() {
-        todo!();
+impl ActionBehavior for Swallow {
+    fn play() -> Observer {
+        Observer::new(
+            |trigger: On<Played>,
+             action_query: Query<&OwnedByUnit>,
+             target_query: Query<&OccupiedByUnit, With<Target>>,
+             mut damage_events: MessageWriter<DamageEvent>| {
+                dbg!(target_query.iter().len());
+                for occupied_by in target_query {
+                    let e_target = occupied_by.iter().next().unwrap();
+                    let Ok(OwnedByUnit(e_unit)) = action_query.get(trigger.entity) else {
+                        return;
+                    };
+
+                    damage_events.write(DamageEvent {
+                        damage: Damage {
+                            ty: DamageVariant::Abyssal,
+                            value: 3.0,
+                            source: Some(*e_unit),
+                        },
+                        target: e_target,
+                    });
+                }
+            },
+        )
     }
 }
 
