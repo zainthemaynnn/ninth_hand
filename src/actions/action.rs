@@ -32,7 +32,6 @@ impl Plugin for ActionPlugin {
                 (
                     target::update_front_can_target,
                     target::update_cell_can_target,
-                    target::update_glyph_can_target,
                     target::update_secondary_can_target,
                 )
                     .chain()
@@ -43,7 +42,6 @@ impl Plugin for ActionPlugin {
                 (
                     target::update_front_can_target,
                     target::update_cell_can_target,
-                    target::update_glyph_can_target,
                     target::update_secondary_can_target,
                 )
                     .chain(),
@@ -69,9 +67,7 @@ impl Plugin for ActionPlugin {
             .add_observer(card::deselect_card_animation)
             .add_observer(target::deselect_action_cells_on_deselect)
             .add_observer(target::active_unit_target)
-            .add_observer(target::front_target)
-            .add_observer(target::cell_target)
-            .add_observer(target::glyph_target)
+            .add_observer(target::set_targettable)
             .add_observer(target::preview_pattern_on_hover)
             .add_observer(target::restore_targetable_highlights_on_unhover)
             .add_observer(target::add_target_on_click)
@@ -143,6 +139,10 @@ pub enum ActionType {
     Melee,
     Cast,
 }
+
+#[derive(Component, Debug, Default)]
+#[component(storage = "SparseSet")]
+pub struct Unplayable;
 
 #[derive(EntityEvent)]
 pub struct Played {

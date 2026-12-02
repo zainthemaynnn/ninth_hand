@@ -2,11 +2,48 @@ use std::time::Duration;
 
 use bevy::{
     animation::RepeatAnimation, math::VectorSpace, prelude::*,
-    world_serialization::WorldInstanceReady,
+    render::render_resource::TextureFormat, world_serialization::WorldInstanceReady,
 };
 use bevy_asset_loader::prelude::*;
 use bevy_hanabi::prelude::*;
 use bevy_tweening::Lens;
+
+/// Reveals the image's original colors from top to bottom as `t` goes from 0 to 1.
+pub fn grayout_image(image: Image, t: f32) -> Image {
+    let mut image = image;
+    let format = image.texture_descriptor.format;
+    if !matches!(
+        format,
+        TextureFormat::Rgba8Unorm
+            | TextureFormat::Rgba8UnormSrgb
+            | TextureFormat::Bgra8Unorm
+            | TextureFormat::Bgra8UnormSrgb
+    ) {
+        return image;
+    }
+
+    let Some(pixels) = image.data.as_mut() else {
+        return image;
+    };
+
+    let width = image.texture_descriptor.size.width as usize;
+    let height = image.texture_descriptor.size.height as usize;
+    let colored_rows = (height as f32 * t.clamp(0.0, 1.0)).floor() as usize;
+    let row_size = width * 4;
+
+    for (row, pixels) in pixels.chunks_exact_mut(row_size).enumerate() {
+        if row >= colored_rows {
+            for pixel in pixels.chunks_exact_mut(4) {
+                let gray =
+                    (pixel[0] as f32 * 0.299 + pixel[1] as f32 * 0.587 + pixel[2] as f32 * 0.114)
+                        .round() as u8;
+                pixel[..3].fill(gray);
+            }
+        }
+    }
+
+    image
+}
 
 /// Moves particle centers to the far ellipsoid intersection along the camera ray.
 /// The ellipsoid is centered at (0, 3, 0) with radii (1, 2, 1), matching the

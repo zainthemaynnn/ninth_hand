@@ -2,15 +2,13 @@ use bevy::prelude::*;
 
 use crate::{
     actions::{
-        action::{Action, OwnedByUnit, Played, SelectedAction},
+        action::{Action, OwnedByUnit, Played, SelectedAction, Unplayable},
         tags::{CellTarget, FrontTarget, HasSecondaryTarget, PatternTarget},
     },
-    field::{Field, FieldCell, HexCoord, HighlightedCell, Highlighter, OccupyingCell},
+    field::{Field, HexCoord, HighlightedCell, Highlighter, OccupyingCell},
     turn::{Cpu, Rival, TurnState},
     unit::Unit,
 };
-
-use crate::character::symmetra::Glyph;
 
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
@@ -45,10 +43,6 @@ pub struct CanTarget {
     pub cells: Vec<Entity>,
 }
 
-#[derive(Component, Default)]
-#[require(CanTarget)]
-pub struct GlyphTarget;
-
 #[derive(Component)]
 pub struct PatternTargetOrigin;
 
@@ -58,10 +52,34 @@ pub struct PatternPreviewHidden(Highlighter);
 #[derive(Component)]
 pub struct PatternPreviewAdded;
 
+fn sync_targettable(
+    commands: &mut Commands,
+    previous: &[Entity],
+    current: &[Entity],
+    targettable_query: &Query<(), With<Targettable>>,
+) {
+    for &e_old in previous.iter().filter(|e_old| !current.contains(e_old)) {
+        commands
+            .entity(e_old)
+            .remove::<(Targettable, HighlightedCell)>();
+    }
+    for &e_cell in current
+        .iter()
+        .filter(|e_cell| !targettable_query.contains(**e_cell))
+    {
+        commands.entity(e_cell).insert(Targettable);
+    }
+}
+
 pub fn update_front_can_target(
-    mut action_query: Query<&mut CanTarget, With<FrontTarget>>,
+    mut commands: Commands,
+    mut action_query: Query<
+        (&mut CanTarget, Option<&SelectedAction>),
+        (With<FrontTarget>, Without<Unplayable>),
+    >,
     enemy_query: Query<&OccupyingCell, (With<Unit>, With<Rival>)>,
     cell_query: Query<(Entity, &HexCoord)>,
+    targettable_query: Query<(), With<Targettable>>,
 ) {
     let enemy_positions = enemy_query
         .iter()
@@ -82,37 +100,50 @@ pub fn update_front_can_target(
         Vec::new()
     };
 
-    for mut can_target in &mut action_query {
+    for (mut can_target, selected) in &mut action_query {
+        if selected.is_some() {
+            sync_targettable(
+                &mut commands,
+                &can_target.cells,
+                &front_cells,
+                &targettable_query,
+            );
+        }
         can_target.cells.clone_from(&front_cells);
     }
 }
 
 pub fn update_cell_can_target(
-    mut action_query: Query<&mut CanTarget, With<CellTarget>>,
+    mut commands: Commands,
+    mut action_query: Query<
+        (&mut CanTarget, Option<&SelectedAction>),
+        (With<CellTarget>, Without<Unplayable>),
+    >,
     field: Option<Res<Field<Cpu>>>,
+    targettable_query: Query<(), With<Targettable>>,
 ) {
     let cells = field
         .map(|field| field.cells.values().copied().collect::<Vec<_>>())
         .unwrap_or_default();
 
-    for mut can_target in &mut action_query {
+    for (mut can_target, selected) in &mut action_query {
+        if selected.is_some() {
+            sync_targettable(&mut commands, &can_target.cells, &cells, &targettable_query);
+        }
         can_target.cells.clone_from(&cells);
-    }
-}
-
-pub fn update_glyph_can_target(
-    mut action_query: Query<&mut CanTarget, With<GlyphTarget>>,
-    glyph_query: Query<Entity, (With<FieldCell>, With<Glyph>)>,
-) {
-    let glyph_cells = glyph_query.iter().collect::<Vec<_>>();
-    for mut can_target in &mut action_query {
-        can_target.cells.clone_from(&glyph_cells);
     }
 }
 
 pub fn update_secondary_can_target(
     mut commands: Commands,
-    mut action_query: Query<&mut CanTarget, (With<SelectedAction>, With<HasSecondaryTarget>)>,
+    mut action_query: Query<
+        &mut CanTarget,
+        (
+            With<SelectedAction>,
+            With<HasSecondaryTarget>,
+            Without<Unplayable>,
+        ),
+    >,
     field: Option<Res<Field<Cpu>>>,
     target_query: Query<&HexCoord, With<Target>>,
 ) {
@@ -181,10 +212,10 @@ pub fn deselect_action_cells_on_deselect(
     }
 }
 
-pub fn front_target(
-    trigger: On<Add, SelectedAction>,
+pub fn set_targettable(
+    trigger: On<Insert, SelectedAction>,
     mut commands: Commands,
-    tag_query: Query<(), With<FrontTarget>>,
+    tag_query: Query<(), With<CanTarget>>,
     can_target_query: Query<&CanTarget>,
 ) {
     if !tag_query.contains(trigger.entity) {
@@ -195,42 +226,6 @@ pub fn front_target(
         return;
     };
 
-    for &e_cell in &can_target.cells {
-        commands.entity(e_cell).insert(Targettable);
-    }
-}
-
-pub fn cell_target(
-    trigger: On<Add, SelectedAction>,
-    mut commands: Commands,
-    tag_query: Query<(), With<CellTarget>>,
-    can_target_query: Query<&CanTarget>,
-) {
-    if !tag_query.contains(trigger.entity) {
-        return;
-    }
-
-    let Ok(can_target) = can_target_query.get(trigger.entity) else {
-        return;
-    };
-
-    for &e_cell in &can_target.cells {
-        commands.entity(e_cell).insert(Targettable);
-    }
-}
-
-pub fn glyph_target(
-    trigger: On<Add, SelectedAction>,
-    mut commands: Commands,
-    tag_query: Query<(), With<GlyphTarget>>,
-    can_target_query: Query<&CanTarget>,
-) {
-    if !tag_query.contains(trigger.entity) {
-        return;
-    }
-    let Ok(can_target) = can_target_query.get(trigger.entity) else {
-        return;
-    };
     for &e_cell in &can_target.cells {
         commands.entity(e_cell).insert(Targettable);
     }
@@ -241,7 +236,12 @@ pub fn preview_pattern_on_hover(
     mut commands: Commands,
     selected_action_query: Query<&PatternTarget, With<SelectedAction>>,
     hovered_query: Query<(&HexCoord, Option<&Targettable>), With<crate::field::FieldCell>>,
-    cell_query: Query<(Entity, &HexCoord, Option<&Targettable>, Option<&HighlightedCell>)>,
+    cell_query: Query<(
+        Entity,
+        &HexCoord,
+        Option<&Targettable>,
+        Option<&HighlightedCell>,
+    )>,
 ) {
     let Ok(pattern) = selected_action_query.single() else {
         return;
@@ -307,11 +307,11 @@ pub fn restore_targetable_highlights_on_unhover(
 pub fn add_target_on_click(
     trigger: On<Pointer<Click>>,
     mut commands: Commands,
-    target_query: Query<(&HexCoord, Option<&Targettable>)>,
+    target_query: Query<&HexCoord, With<Targettable>>,
     selected_action_query: Query<&PatternTarget, With<SelectedAction>>,
-    cell_query: Query<(Entity, &HexCoord, Option<&Targettable>)>,
+    cell_query: Query<(Entity, &HexCoord), With<Targettable>>,
 ) {
-    let Ok((selected_coord, Some(_))) = target_query.get(trigger.entity) else {
+    let Ok(selected_coord) = target_query.get(trigger.entity) else {
         return;
     };
 
@@ -319,11 +319,9 @@ pub fn add_target_on_click(
         let mut targets = Vec::new();
         for offset in &pattern.0 {
             let coord = *selected_coord + *offset;
-            if let Some((e_cell, _, _)) = cell_query
+            if let Some((e_cell, _)) = cell_query
                 .iter()
-                .find(|(_, cell_coord, targettable)| {
-                    **cell_coord == coord && targettable.is_some()
-                })
+                .find(|(_, cell_coord)| **cell_coord == coord)
             {
                 if !targets.contains(&e_cell) {
                     targets.push(e_cell);
@@ -360,7 +358,11 @@ pub fn play_primary_target_action(
     state: Res<State<TurnState>>,
     action_query: Query<
         (Entity, &Action, Option<&PatternTarget>),
-        (With<SelectedAction>, Without<HasSecondaryTarget>),
+        (
+            With<SelectedAction>,
+            Without<HasSecondaryTarget>,
+            Without<Unplayable>,
+        ),
     >,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
@@ -386,7 +388,14 @@ pub fn play_pattern_target_action(
     _trigger: On<Add, PatternTargetOrigin>,
     mut commands: Commands,
     state: Res<State<TurnState>>,
-    action_query: Query<(Entity, &Action), (With<SelectedAction>, With<PatternTarget>)>,
+    action_query: Query<
+        (Entity, &Action),
+        (
+            With<SelectedAction>,
+            With<PatternTarget>,
+            Without<Unplayable>,
+        ),
+    >,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
     if *state.get() != TurnState::Player {
@@ -407,7 +416,14 @@ pub fn play_secondary_target_action(
     _trigger: On<Add, SecondaryTarget>,
     mut commands: Commands,
     state: Res<State<TurnState>>,
-    action_query: Query<(Entity, &Action), (With<SelectedAction>, With<HasSecondaryTarget>)>,
+    action_query: Query<
+        (Entity, &Action),
+        (
+            With<SelectedAction>,
+            With<HasSecondaryTarget>,
+            Without<Unplayable>,
+        ),
+    >,
     mut next_state: ResMut<NextState<TurnState>>,
 ) {
     if *state.get() != TurnState::Player {

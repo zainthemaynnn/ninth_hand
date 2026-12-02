@@ -93,7 +93,7 @@ fn main() {
                     .pipe(|e_symmetra: In<Result<Entity>>, mut commands: Commands| {
                         commands
                             .entity(*e_symmetra.as_ref().unwrap())
-                            .observe(character::symmetra::setup_symmetra_model);
+                            .observe(character::symmetra::model::setup_symmetra_model);
                     }),
                 crate::unit::animation::spawn_at_location::<Hatted, Cpu>(HexCoord::new(1, -1))
                     .pipe(|_in: In<Result<Entity>>| {}),
@@ -184,7 +184,13 @@ fn entry(
 
     let e_symmetra = symmetra_query.into_inner();
 
-    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonRedGlyph);
-    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonBlueGlyph);
-    commands.spawn_action(e_symmetra, crate::character::symmetra::SummonGreenGlyph);
+    commands.spawn_action(
+        e_symmetra,
+        crate::character::symmetra::action::SummonRedGlyph,
+    );
+    commands.spawn_action(
+        e_symmetra,
+        crate::character::symmetra::action::SummonRedGlyph,
+    );
+    commands.spawn_action(e_symmetra, crate::character::symmetra::action::SquareOff);
 }
