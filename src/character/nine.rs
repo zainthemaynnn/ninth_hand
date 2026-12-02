@@ -529,7 +529,6 @@ impl ActionBehavior for Swallow {
              action_query: Query<&OwnedByUnit>,
              target_query: Query<&OccupiedByUnit, With<Target>>,
              mut damage_events: MessageWriter<DamageEvent>| {
-                dbg!(target_query.iter().len());
                 for occupied_by in target_query {
                     let e_target = occupied_by.iter().next().unwrap();
                     let Ok(OwnedByUnit(e_unit)) = action_query.get(trigger.entity) else {
